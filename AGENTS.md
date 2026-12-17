@@ -71,7 +71,7 @@ Travi is a **Philippine travel-tour and transportation marketplace**. Currency i
 |---|---|
 | **Traveler** | Browses published tours, books seats on a dated schedule, pays, cancels, and opens disputes |
 | **Organizer** | An individual or company. Creates tours, schedules, and itineraries; arranges transport; earns into a wallet through escrow |
-| **Transporter** | An individual or company. Lists vehicles, blocks availability, accepts or declines transport requests, and earns into a wallet |
+| **Transporter** | An individual or company. Lists vehicles, blocks availability, and accepts or declines transport requests. The organizer and transporter settle transport fees directly (§4.4) |
 | **Admin** | Approves or rejects partners, moderates reviews, manages roles, resolves disputes, processes payouts, and sets platform fees |
 
 A single account can hold several roles (traveler + organizer + transporter) and switch between dashboards. `admin` is separate: admins are sent to `/admin` and blocked from `/dashboard`.
@@ -506,7 +506,7 @@ platform_settings: single row (uuid id). organizer_fee_percent, transporter_fee_
   - The traveler pays **no added fee**.
   - `original_price` on a schedule is a display-only "compare-at" price.
 - **The pending expiry (15 minutes) frees seats.** Do not remove the cron job.
-  - **Late payments** (paid after expiry): `confirm_booking_payment()` revives the booking if the trip has not started and seats remain; otherwise the payment is recorded in `booking_payments` as `needs_review` (`late_payment_needs_refund`), Sentry and the super-admin are alerted, and the money must be refunded by hand (no admin UI yet, §6).
+  - **Late payments** (paid after expiry) can revive a booking if the trip has not started and seats remain. When a late payment requires a refund, `confirm_booking_payment()` records it in `booking_payments` for review. The super-admin receives a notification linking to `/admin/finance`, where an admin can issue a refund or record an external resolution. See §6 item 25 for the provider status limitation.
 - **Traveler cancellation** (`cancelBookingAsTraveler`):
   - Allowed only from `pending` or `confirmed`, and only before the schedule's `start_date` (Manila date, `lib/datetime.ts`).
   - Pending (unpaid): status-guarded update to `canceled`.
@@ -811,22 +811,30 @@ These are verified against the code on 2026-10-16. **Do not copy these patterns.
 
 ### Critical (security / money)
 
+25. **Refunds can be recorded as successful before PayMongo confirms success.** Both `lib/services/refunds.ts` and `refundReviewPayment` in `actions/admin.ts` finalize the local record on receipt of a refund ID. The webhook handles only `payment.paid`. Persist the provider refund ID while processing and reconcile terminal status before closing the review or recording a successful refund. [PayMongo refund states](https://docs.paymongo.com/reference/refund-resource)
+
 2. **Phase 1–5 migrations are not applied to the live DB.** `20261023090000` … `20261026100000` (RLS hardening, money integrity, accounts, catalog, communications, reviews, partners/KYC/SEC-13, bookings, transport, admin, legal consent/data requests/support, OTP challenges) are tested locally only. Order and post-steps: docs/RUNBOOK.md §3. **Checkout and partner onboarding fail closed without `20261026090000`: do not deploy this code before it is applied** (`npm run test:rls`). Until they are pushed in order (after `live-policy-audit.sql`), the live project keeps every hole they close, and the new app code depends on them (fallbacks exist only for the catalog). The `public_*` view embeds still need a check against real PostgREST.
 3. **Phase 2 money migration not yet applied, and the FIN-01 backlog is not backfilled.** `20261023120000_money_integrity.sql` (atomic confirm/release/refund/payout functions, append-only ledger, webhook dedupe) is tested locally only. Until it is pushed and `scripts/backfill-escrow-deposits.ts --apply` has run, organizers paid through the old success page have no escrow deposit, and historical ledger rows (old `payment_hold`/`withdrawal_pending` signs) will show in `wallet_ledger_drift()`.
 7. **Payout destinations are stored in plaintext** (`user_wallets.saved_payout_methods`, `payout_requests.payout_method`; FIN-20). Maker-checker exists but is off until `payout_dual_approval_threshold` is set.
 
 ### High
 
+27. **A listed tour can open the not-found page.** The configured project's public catalog returned a tour whose detail query failed with `42501` on `organizer_profiles`. `fetchTourBySlug` in `lib/data/tours.ts` converts that read error to `null`. Use a public-safe organizer projection, preserve the approved-organizer filter and verify the catalog-to-booking path with the anonymous client.
+
+26. **Finance totals can hide missing data.** When `admin_finance_summary` is unavailable with `PGRST202`, `lib/admin/fallbacks.ts` estimates fees from the current rate and returns zero for processor fees, payments needing review and ledger discrepancies. The Finance page renders these as measured values and suppresses the discrepancy alert. Show unavailable metrics explicitly or obtain equivalent ledger-backed totals before using the report for reconciliation.
+
 16. **Transport cancel after vehicle deactivation:** the Phase 1 `transport_bookings_before_write` re-checks `transport_request_is_valid` (vehicle active, transporter approved) on organizer edits, so if the transporter deactivates the vehicle after accepting, the organizer cannot cancel. `vehicle_availability.transport_booking_id` has no FK.
 17e. **Onboarding document warnings are not displayed:** if a KYC document row fails to insert, the onboarding action returns a `warning` the forms ignore.
 
 ### Medium / hygiene
 
+28. **Sticky header browser check failed on the production build.** In the signed-out landing-page spec, scrolling left the header in its initial transparent style through the assertion timeout. The cause is unverified.
+
 17. **Duplicate migration timestamp `20260831000000`** (`add_saved_payout_methods` + `wallet_v2_architecture`). Renaming either file needs human approval, because it affects remote migration history.
 18. **`types/supabase.ts` is stale**, and there are columns with no migration (see §4.7).
 19. **No platform ledger:** platform revenue is derived from `wallet_transactions.fee_amount` (`admin_finance_summary`); refunds do not reverse fee revenue in the KPIs.
 21. **Unused tables:** `payout_otps` (locked down) and the legacy `payments` table (replaced by `booking_payments`).
-21a. **`npm audit`:** one moderate build-time advisory left (`postcss-selector-parser` via `@tailwindcss/typography`; the offered fix is a breaking downgrade). No critical/high in runtime dependencies as of 2026-10-24.
+21a. **Dependency advisories.** On 2026-12-18, `npm audit --omit=dev` flagged seven packages at moderate severity, including `next` 16.4.3, with zero high or critical findings. The production build displayed a Next.js security advisory and succeeded on retry. Upgrade the affected dependencies and rerun the audit and QA gate before release.
 22. **Legal text is a draft:** `lib/legal/company.ts` holds placeholders (registered name, DTI/SEC, TIN, address, DPO, support contacts, retention periods, effective dates), rendered as "(to be provided)". Counsel must review before `LEGAL_REVIEW_COMPLETE = true`. Partner Terms contains clauses not built yet (chargeback deduction, liability cap).
 23d. **Admin MFA flow untested end to end:** enrol/verify needs a real admin on staging (no test account was available). CSP is verified signed out only; check organizer (map, uploads) and admin (charts) pages on staging.
 23a. **Stub form:** the admin settings "Admin Profile" password form (`app/admin/settings/page.tsx`) persists nothing.
