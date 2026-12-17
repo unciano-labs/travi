@@ -2,9 +2,9 @@ import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, Calendar, Users, List, Info, CalendarDays } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import TourForm from '@/components/dashboard/TourForm';
 import ScheduleForm from '@/components/dashboard/ScheduleForm';
-import SchedulesCalendar from '@/components/dashboard/SchedulesCalendar';
 import TransportManager from '@/components/dashboard/TransportManager';
 import PageHeader from '@/components/ui/PageHeader';
 import CardBox from '@/components/ui/CardBox';
@@ -13,6 +13,13 @@ import StatusBadge from '@/components/ui/StatusBadge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
+import { Skeleton } from '@/components/ui/skeleton';
+import { manilaToday } from '@/lib/datetime';
+import { formatDate, formatPHP } from '@/lib/format';
+
+const SchedulesCalendar = dynamic(() => import('@/components/dashboard/SchedulesCalendar'), {
+  loading: () => <Skeleton className="h-[520px] w-full rounded-lg" />,
+});
 
 export default async function EditTourPage(props: { 
   params: Promise<{ id: string }>,
@@ -65,8 +72,9 @@ export default async function EditTourPage(props: {
   // Fetch schedules with their associated transport bookings
   const { data: schedules } = await supabase
     .from('tour_schedules')
-    .select('*, transport_bookings(*, vehicle:vehicles(name, photos, vehicle_type, seat_capacity), transporter:transporter_profiles(company_name, display_name)), bookings(seats, status)')
+    .select('*, transport_bookings(*, vehicle:public_vehicles(name, photos, vehicle_type, seat_capacity, plate_number), transporter:public_transporter_profiles(company_name, display_name, phone))')
     .eq('tour_id', id)
+    .is('deleted_at', null)
     .order('start_date', { ascending: true });
 
   // Filter transport_bookings to only include the latest active one
@@ -80,14 +88,10 @@ export default async function EditTourPage(props: {
       activeBooking = sorted[0]; // Get the latest one
     }
     
-    // Calculate total booked seats (excluding canceled and refunded)
-    const booked_count = schedule.bookings?.reduce((acc: number, b: any) => {
-      if (['pending', 'confirmed', 'completed'].includes(b.status)) {
-        return acc + b.seats;
-      }
-      return acc;
-    }, 0) || 0;
-    
+    // booked_count is maintained by the database from each booking's seats_consumed (pending,
+    // confirmed and completed bookings; a private booking holds the whole group).
+    const booked_count = Number(schedule.booked_count) || 0;
+
     return { ...schedule, transport_booking: activeBooking, booked_count };
   });
 
@@ -211,9 +215,7 @@ export default async function EditTourPage(props: {
                     ) : (
                       <div className="divide-y divide-border">
                         {schedulesWithBookings.map((schedule) => {
-                          const start = new Date(schedule.start_date);
-                          const end = new Date(schedule.end_date);
-                          const isPast = end < new Date();
+                          const isPast = schedule.end_date < manilaToday();
                           const fillPercent = schedule.capacity > 0 ? Math.round((schedule.booked_count / schedule.capacity) * 100) : 0;
                           
                           return (
@@ -222,9 +224,9 @@ export default async function EditTourPage(props: {
                                 <div className="min-w-0 flex-1">
                                   <div className="flex flex-wrap items-center gap-2 mb-2">
                                     <h3 className="font-semibold text-foreground text-base">
-                                      {start.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                                      {formatDate(schedule.start_date)}
                                       {' - '}
-                                      {end.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                                      {formatDate(schedule.end_date)}
                                     </h3>
                                     {schedule.status === 'open' && !isPast && <StatusBadge status="open" />}
                                     {schedule.status === 'full' && <StatusBadge status="full" />}
@@ -236,9 +238,9 @@ export default async function EditTourPage(props: {
                                     {schedule.price_per_person && (
                                       <Badge variant="lightSuccess">
                                         {schedule.original_price && (
-                                          <span className="line-through opacity-70">₱{schedule.original_price}</span>
+                                          <span className="line-through opacity-70">{formatPHP(schedule.original_price, { cents: 'auto' })}</span>
                                         )}
-                                        Promo: ₱{schedule.price_per_person}
+                                        Promo: {formatPHP(schedule.price_per_person, { cents: 'auto' })}
                                       </Badge>
                                     )}
                                   </div>

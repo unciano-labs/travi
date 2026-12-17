@@ -5,6 +5,7 @@ import { Bell } from 'lucide-react';
 import Link from 'next/link';
 import { getUnreadNotifications, markNotificationAsRead } from '@/actions/notifications';
 import { createClient } from '@/lib/supabase/browser';
+import { formatDateOfInstant } from '@/lib/format';
 
 function playNotificationSound() {
   try {
@@ -44,14 +45,15 @@ export function NotificationBell() {
 
     
     const supabase = createClient();
-    let channel: any;
+    let cancelled = false;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
 
     async function setupRealtime() {
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
+      if (!user || cancelled) return;
 
       channel = supabase
-        .channel(`user-notifications-${Date.now()}`)
+        .channel(`user-notifications-${crypto.randomUUID()}`)
         .on(
           'postgres_changes',
           { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${user.id}` },
@@ -69,6 +71,7 @@ export function NotificationBell() {
     setupRealtime();
 
     return () => {
+      cancelled = true;
       clearInterval(interval);
       if (channel) supabase.removeChannel(channel);
     };
@@ -138,7 +141,7 @@ export function NotificationBell() {
                       <span className="block text-sm font-semibold text-foreground mb-0.5">{notification.title}</span>
                       <span className="block text-sm text-muted-foreground line-clamp-2">{notification.message}</span>
                       <span className="block text-xs text-muted-foreground/80 mt-1">
-                        {new Date(notification.created_at).toLocaleDateString()}
+                        {formatDateOfInstant(notification.created_at)}
                       </span>
                     </span>
                   </Link>

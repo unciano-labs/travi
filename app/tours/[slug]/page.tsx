@@ -1,22 +1,28 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Header from '@/components/landing/Header';
 import Footer from '@/components/landing/Footer';
-import { MapPin, Clock, Users, Car, Check, Calendar } from 'lucide-react';
+import { MapPin, Clock, Users, Car, Check, Calendar, BadgeCheck, Mail } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import TourBookingCard from '@/components/landing/TourBookingCard';
+import TourGallery from '@/components/landing/TourGallery';
 import TourReviewsCarousel from '@/components/landing/TourReviewsCarousel';
 import Image from 'next/image';
 import { TourJsonLd } from '@/components/seo/TourJsonLd';
 import { getCachedTourBySlug } from '@/lib/data/tours';
 import { getCachedTourReviews } from '@/lib/data/reviews';
+import { getCachedOrganizerMerchant } from '@/lib/data/merchant';
 import { LazyMobileCard } from '@/components/ui/LazyMobileCard';
+import { manilaToday } from '@/lib/datetime';
+import { formatDate } from '@/lib/format';
 
-export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
+// getCachedTourBySlug is wrapped in React cache(): generateMetadata and the page share one fetch.
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const tour = await getCachedTourBySlug(slug);
 
   if (!tour) {
-    return { title: 'Tour Not Found - Travi' };
+    return { title: 'Tour Not Found - Travi', robots: { index: false } };
   }
 
   const description = (tour.description || 'Discover incredible local tour packages on Travi.').substring(0, 160) + '...';
@@ -24,8 +30,10 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return {
     title: `${tour.title || 'Tour'} | Travi`,
     description,
+    alternates: { canonical: `/tours/${tour.slug}` },
     openGraph: {
       title: `${tour.title || 'Tour'} - Tour in ${tour.location || 'Philippines'}`,
+      url: `/tours/${tour.slug}`,
       description,
       images: tour.cover_image_url ? [tour.cover_image_url] : [],
       type: 'website',
@@ -49,9 +57,13 @@ export default async function TourPage({ params }: { params: Promise<{ slug: str
     notFound();
   }
 
-  const reviews = await getCachedTourReviews(tour.id);
+  const [reviews, merchant] = await Promise.all([
+    getCachedTourReviews(tour.id),
+    getCachedOrganizerMerchant(tour.organizer_id),
+  ]);
+  const organizerName = merchant?.displayName || tour.organizer?.display_name || tour.organizer?.company_name || 'Tour organizer';
 
-  const defaultImage = "https://images.unsplash.com/photo-1544413155-44282362b7ff?auto=format&fit=crop&w=1200&q=80";
+  const defaultImage = "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1200&q=80";
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
@@ -126,7 +138,7 @@ export default async function TourPage({ params }: { params: Promise<{ slug: str
                       {/* Mobile View */}
                       <div className="block md:hidden space-y-3 mt-4">
                         {tour.schedules
-                          .filter((s: any) => s.status === 'open' && new Date(s.start_date) > new Date())
+                          .filter((s: any) => s.status === 'open' && s.start_date > manilaToday())
                           .sort((a: any, b: any) => new Date(a.start_date).getTime() - new Date(b.start_date).getTime())
                           .map((schedule: any) => (
                             <LazyMobileCard
@@ -138,7 +150,7 @@ export default async function TourPage({ params }: { params: Promise<{ slug: str
                                     <div className="flex items-center gap-2">
                                       <div className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.5)]"></div>
                                       <span className="text-sm font-medium text-slate-700">
-                                        {new Date(schedule.start_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} — {new Date(schedule.end_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                                        {formatDate(schedule.start_date)} — {formatDate(schedule.end_date)}
                                       </span>
                                     </div>
                                   ),
@@ -159,7 +171,7 @@ export default async function TourPage({ params }: { params: Promise<{ slug: str
                         <table className="w-full text-left border-collapse">
                           <tbody className="divide-y divide-slate-100">
                             {tour.schedules
-                              .filter((s: any) => s.status === 'open' && new Date(s.start_date) > new Date())
+                              .filter((s: any) => s.status === 'open' && s.start_date > manilaToday())
                               .sort((a: any, b: any) => new Date(a.start_date).getTime() - new Date(b.start_date).getTime())
                               .map((schedule: any) => (
                                 <tr key={schedule.id} className="hover:bg-slate-50 transition-colors group">
@@ -167,7 +179,7 @@ export default async function TourPage({ params }: { params: Promise<{ slug: str
                                     <div className="flex items-center gap-3">
                                       <div className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.5)]"></div>
                                       <span className="text-sm font-medium text-slate-700">
-                                        {new Date(schedule.start_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} — {new Date(schedule.end_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                                        {formatDate(schedule.start_date)} — {formatDate(schedule.end_date)}
                                       </span>
                                     </div>
                                     <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 group-hover:text-coral transition-colors">
@@ -198,19 +210,7 @@ export default async function TourPage({ params }: { params: Promise<{ slug: str
               {tour.image_urls && tour.image_urls.length > 0 && (
                 <div>
                   <h2 className="text-2xl font-bold text-slate-900 mb-6">Gallery</h2>
-                  <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                    {tour.image_urls.map((url: string, i: number) => (
-                      <div key={i} className="aspect-[4/3] rounded-xl overflow-hidden shadow-sm relative group">
-                        <Image 
-                           src={url} 
-                           alt={`${tour.title} image ${i+1}`} 
-                           fill
-                           sizes="(max-width: 768px) 50vw, 33vw"
-                           className="object-cover group-hover:scale-105 transition-transform duration-500" 
-                        />
-                      </div>
-                    ))}
-                  </div>
+                  <TourGallery images={tour.image_urls} tourTitle={tour.title} />
                 </div>
               )}
 
@@ -239,8 +239,46 @@ export default async function TourPage({ params }: { params: Promise<{ slug: str
             </div>
 
             {/* Booking Card (Right) */}
-            <div className="lg:col-span-1">
+            <div className="lg:col-span-1 space-y-6">
               <TourBookingCard tour={tour} />
+
+              {/* Merchant of record (RA 11967 / LEG-06) */}
+              <section aria-labelledby="operator-heading" className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm text-sm">
+                <h2 id="operator-heading" className="text-base font-bold text-slate-900 mb-3">Operated by</h2>
+                <p className="font-semibold text-slate-900 flex flex-wrap items-center gap-1.5">
+                  <span>{organizerName}</span>
+                  <span
+                    className="inline-flex items-center"
+                    title="Verified and trusted organizer"
+                  >
+                    <BadgeCheck className="w-4 h-4 fill-sky-500 text-white shrink-0" aria-hidden="true" />
+                    <span className="sr-only">Verified organizer</span>
+                  </span>
+                  {merchant?.dotAccreditationNo && (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 ml-1">
+                      <BadgeCheck className="w-4 h-4" aria-hidden="true" /> DOT accredited
+                    </span>
+                  )}
+                </p>
+                {(merchant?.businessName || merchant?.legalName) && (
+                  <p className="text-slate-600 mt-1">
+                    Registered name: {merchant.businessName || merchant.legalName}
+                  </p>
+                )}
+                {merchant?.dotAccreditationNo && (
+                  <p className="text-slate-500 mt-1">DOT accreditation no. {merchant.dotAccreditationNo}</p>
+                )}
+                {merchant?.contactEmail ? (
+                  <a href={`mailto:${merchant.contactEmail}`} className="mt-3 inline-flex items-center gap-2 font-medium text-brand hover:text-brand-dark">
+                    <Mail className="w-4 h-4" aria-hidden="true" /> {merchant.contactEmail}
+                  </a>
+                ) : (
+                  <p className="text-slate-500 mt-3">After booking, you can reach the organizer from your Travi bookings page.</p>
+                )}
+                <p className="text-xs text-slate-400 mt-3">
+                  This tour is sold and operated by the organizer above. Travi verifies organizers before their tours are listed.
+                </p>
+              </section>
             </div>
 
           </div>

@@ -1,12 +1,23 @@
 'use client';
 
 import { useState } from 'react';
-import { Calendar, dateFnsLocalizer } from 'react-big-calendar';
+import dynamic from 'next/dynamic';
+import { Calendar as CalendarComponent, dateFnsLocalizer } from 'react-big-calendar';
 import { format, parse, startOfWeek, getDay } from 'date-fns';
 import { enUS } from 'date-fns/locale/en-US';
 import 'react-big-calendar/lib/css/react-big-calendar.css';
 import { useRouter } from 'next/navigation';
 import { Users } from 'lucide-react';
+import { formatNumber, formatPHP } from '@/lib/format';
+import { Skeleton } from '@/components/ui/skeleton';
+
+const Calendar = dynamic(
+  () => import('react-big-calendar').then((mod) => mod.Calendar),
+  {
+    ssr: false,
+    loading: () => <Skeleton className="h-[520px] w-full rounded-lg" />,
+  }
+) as unknown as typeof CalendarComponent;
 
 const locales = {
   'en-US': enUS,
@@ -54,7 +65,7 @@ export default function SchedulesCalendar({
 
     return {
       id: s.id,
-      title: `${s.booked_count}/${s.capacity} Booked`, // Fallback for views that don't support custom components well
+      title: s.status === 'cancelled' ? 'Cancelled' : `${s.booked_count}/${s.capacity} Booked`, // Fallback for views that don't support custom components well
       start,
       end,
       resource: s
@@ -67,14 +78,14 @@ export default function SchedulesCalendar({
       <div className="flex flex-col gap-0.5 leading-tight">
         {s.price_per_person && (
           <div className="flex items-center gap-1 font-bold">
-            {s.original_price && <span className="text-[10px] opacity-70 line-through font-normal">₱{s.original_price}</span>}
+            {s.original_price && <span className="text-[10px] opacity-70 line-through font-normal">{formatPHP(s.original_price, { cents: 'auto' })}</span>}
             <span className="flex items-center gap-0.5">
-              <span className="text-[10px] opacity-80">₱</span>{s.price_per_person}
+              <span className="text-[10px] opacity-80">₱</span>{formatNumber(s.price_per_person)}
             </span>
           </div>
         )}
         <div className="flex items-center gap-1 text-[11px]">
-          <Users className="w-3 h-3" /> {s.booked_count}/{s.capacity}
+          {s.status === 'cancelled' ? 'Cancelled' : <><Users className="w-3 h-3" aria-hidden="true" /> {s.booked_count}/{s.capacity}</>}
         </div>
       </div>
     );
@@ -187,8 +198,9 @@ export default function SchedulesCalendar({
           const s = event.resource as Schedule;
           let priceStr = '';
           if (s.price_per_person) {
-            priceStr = ` (Price: ₱${s.price_per_person}${s.original_price ? `, was ₱${s.original_price}` : ''})`;
+            priceStr = ` (Price: ${formatPHP(s.price_per_person, { cents: 'auto' })}${s.original_price ? `, was ${formatPHP(s.original_price, { cents: 'auto' })}` : ''})`;
           }
+          if (s.status === 'cancelled') return 'CANCELLED - travelers were refunded or canceled';
           return `${s.status.toUpperCase()} - ${s.booked_count} out of ${s.capacity} seats booked${priceStr}`;
         }}
       />

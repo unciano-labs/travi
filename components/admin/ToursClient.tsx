@@ -13,6 +13,9 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import TourModerationActions, { type ModeratedTour } from '@/components/admin/TourModerationActions';
+import { formatDate, formatDateOfInstant, formatDateRange, formatDateTime, formatPHP } from '@/lib/format';
 
 interface Tour {
   id: string;
@@ -23,6 +26,8 @@ interface Tour {
   price_per_person: number;
   duration_days: number;
   status: 'draft' | 'published' | 'archived';
+  admin_hold_at?: string | null;
+  admin_hold_reason?: string | null;
   cover_image_url: string | null;
   created_at: string;
   organizer_profiles: {
@@ -57,6 +62,18 @@ export default function ToursClient({ initialTours }: ToursClientProps) {
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedTour, setSelectedTour] = useState<Tour | null>(null);
   const [selectedSchedulesTour, setSelectedSchedulesTour] = useState<Tour | null>(null);
+  const [moderationError, setModerationError] = useState<string | null>(null);
+
+  const patchTour = (id: string, changes: Partial<ModeratedTour>) => {
+    setModerationError(null);
+    setTours((prev) => prev.map((t) => (t.id === id ? { ...t, ...changes } : t)));
+    setSelectedTour((t) => (t && t.id === id ? { ...t, ...changes } : t));
+  };
+  const moderation = (tour: Tour, size: 'xs' | 'sm' = 'xs') => (
+    <TourModerationActions tour={tour} size={size} onChange={patchTour} onError={setModerationError} />
+  );
+  const holdBadge = (tour: Tour) =>
+    tour.admin_hold_at ? <Badge variant="lightError" className="ml-1" title={tour.admin_hold_reason ?? undefined}>admin hold</Badge> : null;
 
   // Filter logic
   const filtered = tours.filter((tour) => {
@@ -80,6 +97,15 @@ export default function ToursClient({ initialTours }: ToursClientProps) {
         title="Manage Tours"
         breadcrumbs={[{ title: 'Admin', href: '/admin' }, { title: 'Tours' }]}
       />
+
+      {moderationError && (
+        <Alert variant="lighterror" className="mb-4">
+          <AlertDescription className="flex items-center justify-between gap-4">
+            <span>{moderationError}</span>
+            <Button type="button" variant="ghost" size="xs" onClick={() => setModerationError(null)}>Dismiss</Button>
+          </AlertDescription>
+        </Alert>
+      )}
 
       <CardBox className="p-0 gap-0 overflow-hidden">
         <div className="px-6 py-4 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -117,7 +143,7 @@ export default function ToursClient({ initialTours }: ToursClientProps) {
                   onClick={() => setSelectedTour(tour)}
                   headerTitle={<div className="flex items-center gap-2"><div className="w-6 h-6 rounded bg-muted flex items-center justify-center overflow-hidden shrink-0 border border-border">{tour.cover_image_url ? <img src={tour.cover_image_url} alt="" className="w-full h-full object-cover" /> : <ImageIcon className="w-3 h-3 text-muted-foreground" />}</div><span className="line-clamp-1">{tour.title}</span></div>}
                   headerSubtitle={tour.organizer_profiles?.company_name || tour.organizer_profiles?.display_name || 'Unknown Organizer'}
-                  headerBadge={<StatusBadge status={tour.status} />}
+                  headerBadge={<><StatusBadge status={tour.status} />{holdBadge(tour)}</>}
                   rows={[
                     {
                       label: 'Location',
@@ -129,7 +155,7 @@ export default function ToursClient({ initialTours }: ToursClientProps) {
                     },
                     {
                       label: 'Price (per pax)',
-                      value: <span className="text-success font-semibold">₱{tour.price_per_person.toLocaleString()}</span>
+                      value: <span className="text-success font-semibold">{formatPHP(tour.price_per_person, { cents: 'auto' })}</span>
                     },
                     {
                       label: 'Schedules',
@@ -148,14 +174,17 @@ export default function ToursClient({ initialTours }: ToursClientProps) {
                     }
                   ]}
                   actions={
-                    <Button
-                      type="button"
-                      variant="lightprimary"
-                      size="xs"
-                      onClick={(e) => { e.stopPropagation(); setSelectedTour(tour); }}
-                    >
-                      View Details
-                    </Button>
+                    <>
+                      {moderation(tour)}
+                      <Button
+                        type="button"
+                        variant="lightprimary"
+                        size="xs"
+                        onClick={(e) => { e.stopPropagation(); setSelectedTour(tour); }}
+                      >
+                        View Details
+                      </Button>
+                    </>
                   }
                 />
               ))}
@@ -215,15 +244,19 @@ export default function ToursClient({ initialTours }: ToursClientProps) {
                         </Button>
                       </TableCell>
                       <TableCell className="px-6 font-semibold text-success">
-                        ₱{tour.price_per_person.toLocaleString()}
+                        {formatPHP(tour.price_per_person, { cents: 'auto' })}
                       </TableCell>
                       <TableCell className="px-6">
                         <StatusBadge status={tour.status} />
+                        {holdBadge(tour)}
                       </TableCell>
                       <TableCell className="px-6 text-right">
-                        <Button type="button" variant="lightprimary" size="xs" onClick={() => setSelectedTour(tour)}>
-                          View Details
-                        </Button>
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          {moderation(tour)}
+                          <Button type="button" variant="lightprimary" size="xs" onClick={() => setSelectedTour(tour)}>
+                            View Details
+                          </Button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -303,7 +336,7 @@ export default function ToursClient({ initialTours }: ToursClientProps) {
                   <span className={statLabel}>
                     <DollarSign className="w-3.5 h-3.5" aria-hidden="true" /> Price per Pax
                   </span>
-                  <div className="font-semibold text-success text-lg">₱{selectedTour.price_per_person.toLocaleString()}</div>
+                  <div className="font-semibold text-success text-lg">{formatPHP(selectedTour.price_per_person, { cents: 'auto' })}</div>
                 </div>
                 <div className="col-span-1 border-r border-border">
                   <span className={statLabel}>
@@ -317,9 +350,18 @@ export default function ToursClient({ initialTours }: ToursClientProps) {
                   <span className={statLabel}>
                     <Calendar className="w-3.5 h-3.5" aria-hidden="true" /> Created On
                   </span>
-                  <div className="font-medium text-foreground text-sm mt-1.5">{new Date(selectedTour.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</div>
+                  <div className="font-medium text-foreground text-sm mt-1.5">{formatDateTime(selectedTour.created_at)}</div>
                 </div>
               </div>
+
+              {selectedTour.admin_hold_at && (
+                <Alert variant="lighterror">
+                  <AlertDescription>
+                    Unpublished by an admin on {formatDateOfInstant(selectedTour.admin_hold_at)}.
+                    {selectedTour.admin_hold_reason ? ` Reason: ${selectedTour.admin_hold_reason}` : ''}
+                  </AlertDescription>
+                </Alert>
+              )}
 
               {/* Description */}
               <div>
@@ -332,6 +374,7 @@ export default function ToursClient({ initialTours }: ToursClientProps) {
 
             {/* Footer */}
             <DialogFooter className="mt-0 px-6 py-4 border-t border-border bg-muted/50">
+              {moderation(selectedTour, 'sm')}
               <Button type="button" variant="neutral" onClick={() => setSelectedTour(null)}>
                 Close
               </Button>
@@ -367,7 +410,7 @@ export default function ToursClient({ initialTours }: ToursClientProps) {
                               value: (
                                 <div className="flex items-center gap-1.5">
                                   <Calendar className="w-3.5 h-3.5 text-muted-foreground" aria-hidden="true" />
-                                  {new Date(schedule.start_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} - {new Date(schedule.end_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                                  {formatDateRange(schedule.start_date, schedule.end_date)}
                                 </div>
                               ),
                               fullWidth: true
@@ -386,7 +429,7 @@ export default function ToursClient({ initialTours }: ToursClientProps) {
                               value: (
                                 <div>
                                   <div className="font-semibold text-success mb-1">
-                                    {schedule.price_per_person ? `₱${schedule.price_per_person.toLocaleString()}` : `₱${selectedSchedulesTour.price_per_person.toLocaleString()}`}
+                                    {formatPHP(schedule.price_per_person || selectedSchedulesTour.price_per_person, { cents: 'auto' })}
                                   </div>
                                   <StatusBadge status={schedule.transport_type} label={schedule.transport_type.replace('_', ' ')} className="text-[10px]" />
                                 </div>
@@ -429,10 +472,10 @@ export default function ToursClient({ initialTours }: ToursClientProps) {
                               <TableCell className="py-4">
                                 <div className="font-semibold text-foreground flex items-center gap-2">
                                   <Calendar className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                                  {new Date(schedule.start_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                                  {formatDate(schedule.start_date)}
                                 </div>
                                 <div className="text-xs text-muted-foreground mt-1 pl-6">
-                                  to {new Date(schedule.end_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                                  to {formatDate(schedule.end_date)}
                                 </div>
                               </TableCell>
                               <TableCell className="py-4 text-center">
@@ -441,8 +484,8 @@ export default function ToursClient({ initialTours }: ToursClientProps) {
                               </TableCell>
                               <TableCell className="py-4 font-semibold text-success">
                                 {schedule.price_per_person
-                                  ? `₱${schedule.price_per_person.toLocaleString()}`
-                                  : `₱${selectedSchedulesTour.price_per_person.toLocaleString()}`
+                                  ? formatPHP(schedule.price_per_person, { cents: 'auto' })
+                                  : formatPHP(selectedSchedulesTour.price_per_person, { cents: 'auto' })
                                 }
                               </TableCell>
                               <TableCell className="py-4">

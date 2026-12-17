@@ -1,35 +1,46 @@
 "use client";
 import React, { useState, useEffect, useRef } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import "./hero.css"; // We extracted the reference CSS here
 import { MapPin, Calendar, Users, Search, Minus, Plus } from "lucide-react";
+import { manilaToday } from "@/lib/datetime";
+
+// Unsplash License (free commercial use). Served through next/image, so it is resized, optimized and
+// delivered from this site's own /_next/image endpoint.
+const HERO_IMAGE = "https://images.unsplash.com/photo-1518509562904-e7ef99cdcc86?auto=format&fit=crop&w=1920&q=80";
+const REEL_POSTER = "https://images.unsplash.com/photo-1505228395891-9a51e7e86bf6?auto=format&fit=crop&w=800&q=70";
 
 const DESTS = [
-  { name: "Palawan", tag: "El Nido, Coron & island hopping", tours: 58, price: 49, type: "dest" },
-  { name: "Siargao", tag: "Surf, lagoons & Naked Island", tours: 34, price: 39, type: "dest" },
-  { name: "Boracay", tag: "Sunset sails & white beach", tours: 41, price: 45, type: "dest" },
-  { name: "Cebu", tag: "Canyoneering & whale sharks", tours: 47, price: 55, type: "dest" },
-  { name: "Bohol", tag: "Chocolate Hills & tarsiers", tours: 29, price: 42, type: "dest" },
-  { name: "Sagada", tag: "Cloud seas & cave treks", tours: 18, price: 59, type: "dest" },
-  { name: "Batanes", tag: "Rolling hills & lighthouses", tours: 12, price: 89, type: "dest" },
-  { name: "Vigan", tag: "Heritage streets & calesa", tours: 10, price: 35, type: "dest" },
-  { name: "Island hopping", tag: "Activity · Palawan, Siargao & more", tours: 74, price: 39, type: "act" },
-  { name: "Canyoneering", tag: "Activity · Cebu (Kawasan)", tours: 11, price: 55, type: "act" },
-  { name: "Scuba diving", tag: "Activity · certified & discover", tours: 23, price: 70, type: "act" },
-  { name: "Sunset cruise", tag: "Activity · Boracay & Manila Bay", tours: 16, price: 45, type: "act" }
+  { name: "Palawan", tag: "El Nido, Coron & island hopping", type: "dest" },
+  { name: "Siargao", tag: "Surf, lagoons & Naked Island", type: "dest" },
+  { name: "Boracay", tag: "Sunset sails & white beach", type: "dest" },
+  { name: "Cebu", tag: "Canyoneering & whale sharks", type: "dest" },
+  { name: "Bohol", tag: "Chocolate Hills & tarsiers", type: "dest" },
+  { name: "Sagada", tag: "Cloud seas & cave treks", type: "dest" },
+  { name: "Batanes", tag: "Rolling hills & lighthouses", type: "dest" },
+  { name: "Vigan", tag: "Heritage streets & calesa", type: "dest" },
+  { name: "Island hopping", tag: "Activity · Palawan, Siargao & more", type: "act" },
+  { name: "Canyoneering", tag: "Activity · Cebu (Kawasan)", type: "act" },
+  { name: "Scuba diving", tag: "Activity · certified & discover", type: "act" },
+  { name: "Sunset cruise", tag: "Activity · Boracay & Manila Bay", type: "act" }
 ];
 
 export default function HeroSection() {
-  const [isMounted, setIsMounted] = useState(false);
+  const router = useRouter();
   const [destQuery, setDestQuery] = useState("");
   const [showDestList, setShowDestList] = useState(false);
   const [travelers, setTravelers] = useState(2);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
-  const [isPaused, setIsPaused] = useState(true); // default ambient video playing, wait, isPaused=false for playing
+  // Set after mount so server and client markup match (the date depends on "now").
+  const [today, setToday] = useState<string | undefined>(undefined);
+  const [isPaused, setIsPaused] = useState(true);
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
-    setTimeout(() => setIsMounted(true), 0);
+    setTimeout(() => setToday(manilaToday()), 0);
     // Play video after mount
     if (videoRef.current) {
       videoRef.current.play().then(() => setIsPaused(false)).catch(() => setIsPaused(true));
@@ -38,12 +49,12 @@ export default function HeroSection() {
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!destQuery.trim()) {
-      alert("Please enter a destination");
-      return;
-    }
-    // Perform search
-    console.log("Searching for:", { destQuery, startDate, endDate, travelers });
+    const params = new URLSearchParams();
+    if (destQuery.trim()) params.set("q", destQuery.trim());
+    if (startDate) params.set("from", startDate);
+    if (endDate) params.set("to", endDate);
+    params.set("guests", String(travelers));
+    router.push(`/tours?${params.toString()}`);
   };
 
   const toggleVideo = () => {
@@ -62,16 +73,15 @@ export default function HeroSection() {
     ? DESTS.slice(0, 5) 
     : DESTS.filter(d => d.name.toLowerCase().includes(destQuery.toLowerCase()) || d.tag.toLowerCase().includes(destQuery.toLowerCase())).slice(0, 6);
 
-  if (!isMounted) return <div className="hero bg-brand-navy min-h-screen"></div>;
-
   return (
-    <section className="hero" aria-labelledby="heroTitle">
-      <img
+    <section id="home" className="hero" aria-labelledby="heroTitle">
+      <Image
         className="hero-bg"
-        src="https://image.qwenlm.ai/public_source/0d03f5cf-0e10-4545-8c7b-372335c79b34/1a5690047-a1fe-46e1-8188-85cabaf33afd.png"
+        src={HERO_IMAGE}
         alt=""
-        loading="lazy"
-        decoding="async"
+        fill
+        priority
+        sizes="100vw"
       />
       <div className="hero-overlay" aria-hidden="true"></div>
 
@@ -82,27 +92,9 @@ export default function HeroSection() {
             The Philippines, <em>minus the planning stress.</em>
           </h1>
           <p className="sub">
-            Compare and book 400+ tours run by vetted local experts — from Palawan island-hopping
-            to Sagada treks. Best price guaranteed, free cancellation up to 24 hours.
+            Compare and book tours run by local organizers — from Palawan island-hopping
+            to Sagada treks. Pay securely with GCash or Maya.
           </p>
-
-          <div className="flex items-center gap-3 flex-wrap mb-6">
-            <div className="flex items-center">
-              <span className="w-8 h-8 rounded-full border-2 border-[#0A1B2A] flex items-center justify-center text-[10px] font-extrabold text-white bg-blue-500 z-30">JR</span>
-              <span className="w-8 h-8 rounded-full border-2 border-[#0A1B2A] flex items-center justify-center text-[10px] font-extrabold text-white bg-orange-500 -ml-2 z-20">KL</span>
-              <span className="w-8 h-8 rounded-full border-2 border-[#0A1B2A] flex items-center justify-center text-[10px] font-extrabold text-white bg-teal-500 -ml-2 z-10">MS</span>
-            </div>
-            <span className="stars flex gap-0.5 text-amber-400" aria-hidden="true">
-              {[1, 2, 3, 4, 5].map(i => (
-                <svg key={i} width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M12 17.3 18.2 21l-1.6-7 5.4-4.8-7.2-.6L12 2 9.2 8.6 2 9.2l5.4 4.8-1.6 7z" />
-                </svg>
-              ))}
-            </span>
-            <p className="text-sm font-bold text-white">
-              4.8/5 <span className="font-semibold text-slate-300">· 12,400+ verified reviews</span>
-            </p>
-          </div>
 
           <form className="bg-white rounded-xl p-6 md:p-8 shadow-2xl flex flex-col gap-5 text-slate-800" id="bookingForm" role="search" aria-label="Search tours" onSubmit={handleSearch}>
             <div className="relative">
@@ -145,7 +137,6 @@ export default function HeroSection() {
                         <MapPin size={16} className="text-brand flex-shrink-0" />
                         <span className="font-bold text-slate-800">{d.name}</span>
                         <span className="text-xs text-slate-500 flex-1 truncate">{d.tag}</span>
-                        <span className="text-xs font-bold text-blue-600">from ${d.price}</span>
                       </li>
                     ))
                   ) : (
@@ -164,22 +155,22 @@ export default function HeroSection() {
                   <input
                     type="date"
                     className="w-full pl-3 py-3.5 text-slate-700 font-medium focus:outline-none text-sm bg-transparent"
+                    aria-label="Earliest departure date"
                     value={startDate}
-                    min={new Date().toISOString().split('T')[0]}
+                    min={today}
                     onChange={(e) => {
                       setStartDate(e.target.value);
                       if (endDate && e.target.value > endDate) setEndDate(e.target.value);
                     }}
-                    required
                   />
                   <span className="text-slate-400 font-bold px-1 text-sm">➔</span>
                   <input
                     type="date"
                     className="w-full pr-3 py-3.5 text-slate-700 font-medium focus:outline-none text-sm bg-transparent"
+                    aria-label="Latest departure date"
                     value={endDate}
-                    min={startDate || new Date().toISOString().split('T')[0]}
+                    min={startDate || today}
                     onChange={(e) => setEndDate(e.target.value)}
-                    required
                   />
                 </div>
               </div>
@@ -189,13 +180,13 @@ export default function HeroSection() {
                   <Users size={16} /> Travelers
                 </label>
                 <div className="flex items-center justify-between border border-slate-200 rounded-lg p-1.5 h-[50px]">
-                  <button type="button" className="w-8 h-8 rounded bg-slate-100 flex items-center justify-center text-slate-700 hover:bg-slate-200 transition-colors" onClick={() => setTravelers(Math.max(1, travelers - 1))} disabled={travelers <= 1}>
+                  <button type="button" aria-label="Fewer travelers" className="w-8 h-8 rounded bg-slate-100 flex items-center justify-center text-slate-700 hover:bg-slate-200 transition-colors" onClick={() => setTravelers(Math.max(1, travelers - 1))} disabled={travelers <= 1}>
                     <Minus size={14} />
                   </button>
                   <div className="font-bold text-slate-800">
                     <span className="text-lg">{travelers}</span> <span className="font-medium text-sm text-slate-600">travelers</span>
                   </div>
-                  <button type="button" className="w-8 h-8 rounded bg-slate-100 flex items-center justify-center text-slate-700 hover:bg-slate-200 transition-colors" onClick={() => setTravelers(Math.min(12, travelers + 1))} disabled={travelers >= 12}>
+                  <button type="button" aria-label="More travelers" className="w-8 h-8 rounded bg-slate-100 flex items-center justify-center text-slate-700 hover:bg-slate-200 transition-colors" onClick={() => setTravelers(Math.min(12, travelers + 1))} disabled={travelers >= 12}>
                     <Plus size={14} />
                   </button>
                 </div>
@@ -212,44 +203,20 @@ export default function HeroSection() {
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" className="text-brand" aria-hidden="true">
                     <path d="m4 12.5 5 5L20 6.5" />
                   </svg>
-                  Free cancellation
+                  <Link href="/refund-policy" className="hover:text-brand hover:underline">Free cancellation before your trip</Link>
                 </span>
                 <span className="flex items-center gap-1.5 hidden sm:flex">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" className="text-brand" aria-hidden="true">
                     <path d="m4 12.5 5 5L20 6.5" />
                   </svg>
-                  Instant confirmation
+                  Confirmed when you pay
                 </span>
               </div>
               <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-500">
-                <span className="hidden md:inline">Secure Payment:</span>
+                <span className="hidden md:inline">Pay with:</span>
                 <div className="flex items-center gap-2">
-                  <div className="bg-white px-2 py-1.5 rounded flex items-center justify-center border border-slate-200 h-7 w-11 shadow-sm">
-                    <svg className="h-[10px] w-auto" viewBox="0 0 25.5 8.3" xmlns="http://www.w3.org/2000/svg">
-                      <path d="M11 0l-1.7 8.3h2.6l1.7-8.3zm7-0.2c-1.3 0-2.3.4-2.8 1.1-.5.7-.6 1.3-.6 1.8 0 1 .8 1.5 1.5 1.8.7.3 1 .6 1 .9 0 .5-.6.7-1.1.7-.8 0-1.3-.1-1.8-.4l-.2-.1-.3 1.7c.5.2 1.3.4 2.1.4 2.3 0 3.8-1 3.8-2.6 0-.8-.4-1.5-1.5-2-.6-.3-1-.5-1-.8 0-.3.3-.6 1-.6.7 0 1.2.2 1.6.3l.2.1.3-1.7c-.5-.2-1.1-.4-1.9-.4zm-8.8 8.4h2.5L9.6 0H7.7c-.4 0-.7.2-.8.5l-3 7h-.1l-.1-.4-1.4-5.9c-.1-.4-.5-.6-.9-.6H0l.1.3c1 .2 2.1.6 2.8 1l.2.4 1.7 6h2.7l1.7-8.3zm15.1-8.3h-2c-.4 0-.7.1-.9.5L17.7 8.1h2.6l.5-1.4h3.1l.3 1.4h2.4L24.3-0.1h.1zM21 5.4l.7-1.9c0-.1.1-.2.1-.2.3.9 1 2.9 1 2.9H21z" fill="#1434CB"/>
-                    </svg>
-                  </div>
-                  <div className="bg-white px-2 py-1 rounded flex items-center justify-center border border-slate-200 h-7 w-11 shadow-sm">
-                    <svg className="h-[14px] w-auto" viewBox="0 0 36 24" xmlns="http://www.w3.org/2000/svg">
-                      <circle cx="12" cy="12" r="12" fill="#EB001B"/>
-                      <circle cx="24" cy="12" r="12" fill="#F79E1B" fillOpacity="0.85"/>
-                    </svg>
-                  </div>
-                  <div className="bg-white px-1.5 py-1 rounded flex items-center justify-center border border-slate-200 h-7 shadow-sm">
-                    <div className="flex items-center gap-1 font-bold text-[#0D3B66] text-[10px] tracking-tight">
-                      <svg className="h-3.5 w-3.5 text-[#E63946]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                        <rect x="3" y="3" width="7" height="7" rx="1.5"/>
-                        <rect x="14" y="3" width="7" height="7" rx="1.5"/>
-                        <rect x="14" y="14" width="7" height="7" rx="1.5"/>
-                        <rect x="3" y="14" width="7" height="7" rx="1.5"/>
-                        <circle cx="6.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
-                        <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
-                        <circle cx="17.5" cy="17.5" r="1" fill="currentColor" stroke="none" />
-                        <circle cx="6.5" cy="17.5" r="1" fill="currentColor" stroke="none" />
-                      </svg>
-                      QRPh
-                    </div>
-                  </div>
+                  <span className="bg-white px-2 py-1 rounded border border-slate-200 h-7 flex items-center shadow-sm text-brand-dark font-bold">GCash</span>
+                  <span className="bg-white px-2 py-1 rounded border border-slate-200 h-7 flex items-center shadow-sm text-brand-dark font-bold">Maya</span>
                 </div>
               </div>
             </div>
@@ -264,10 +231,6 @@ export default function HeroSection() {
               <button type="button" className="chip" onClick={() => setDestQuery("Sagada")}>Sagada</button>
               <button type="button" className="chip" onClick={() => setDestQuery("Boracay")}>Boracay</button>
             </div>
-            <p className="urgency">
-              <span className="dot" aria-hidden="true"></span>
-              High demand today: 3 spots left on El Nido Island Hopping (small group).
-            </p>
           </div>
         </div>
 
@@ -279,7 +242,7 @@ export default function HeroSection() {
               loop
               playsInline
               preload="none"
-              poster="https://image.qwenlm.ai/public_source/0d03f5cf-0e10-4545-8c7b-372335c79b34/13c794e47-d45f-4e95-8a69-9971ed29a166.png"
+              poster={REEL_POSTER}
               src="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4"
             ></video>
             <div className="reel-shade" aria-hidden="true"></div>
@@ -296,7 +259,7 @@ export default function HeroSection() {
             </button>
             <div className="reel-cap">
               <strong>Water that resets you</strong>
-              <span>Palawan · tours from $49</span>
+              <span>Palawan</span>
               <button className="cap-btn" type="button">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M16.6 3c.4 2.2 1.9 3.9 4.4 4.1v3c-1.7 0-3.2-.6-4.4-1.5v6.6a5.9 5.9 0 1 1-5.9-5.9c.3 0 .7 0 1 .1v3.1a2.9 2.9 0 1 0 2 2.8V3h2.9z" />

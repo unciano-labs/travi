@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Plus, Edit2, Trash2, Bus, Users, Tag, CheckCircle2, XCircle, Loader2 } from 'lucide-react';
+import { Plus, Edit2, Trash2, Bus, Users, Tag, CheckCircle2, XCircle, Loader2, AlertCircle } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import Image from 'next/image';
 import VehicleModal from './VehicleModal';
 import { toggleVehicleStatus, deleteVehicle } from '@/actions/vehicles';
@@ -11,6 +12,7 @@ import CardBox from '@/components/ui/CardBox';
 import EmptyState from '@/components/ui/EmptyState';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { formatPHP } from '@/lib/format';
 
 interface VehicleListClientProps {
   initialVehicles: any[];
@@ -31,6 +33,7 @@ export default function VehicleListClient({ initialVehicles }: VehicleListClient
   const [selectedVehicle, setSelectedVehicle] = useState<any | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const handleOpenAdd = () => {
     setSelectedVehicle(null);
@@ -44,8 +47,10 @@ export default function VehicleListClient({ initialVehicles }: VehicleListClient
 
   const handleToggleStatus = async (vehicle: any) => {
     setActionLoading(`toggle-${vehicle.id}`);
+    setError(null);
     const res = await toggleVehicleStatus(vehicle.id, vehicle.status);
     setActionLoading(null);
+    if (!res.success) setError(res.error);
 
     if (res.success) {
       setVehicles((prev) =>
@@ -57,9 +62,11 @@ export default function VehicleListClient({ initialVehicles }: VehicleListClient
 
   const handleDelete = async (vehicleId: string) => {
     setActionLoading(`delete-${vehicleId}`);
+    setError(null);
     const res = await deleteVehicle(vehicleId);
     setActionLoading(null);
     setDeleteConfirmId(null);
+    if (!res.success) setError(res.error);
 
     if (res.success) {
       setVehicles((prev) => prev.filter((v) => v.id !== vehicleId));
@@ -83,6 +90,13 @@ export default function VehicleListClient({ initialVehicles }: VehicleListClient
           )
         }
       />
+
+      {error && (
+        <Alert variant="lighterror" className="mb-6">
+          <AlertCircle />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
 
       {/* Vehicles Grid / Empty State */}
       {vehicles.length === 0 ? (
@@ -152,6 +166,13 @@ export default function VehicleListClient({ initialVehicles }: VehicleListClient
                       )}
                     </div>
 
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      OR/CR:{' '}
+                      <span className={v.orcr_status === 'verified' ? 'font-medium text-successemphasis' : 'font-medium text-foreground'}>
+                        {v.orcr_status === 'verified' ? 'Verified' : v.orcr_status === 'submitted' ? 'In review' : 'Not uploaded'}
+                      </span>
+                    </p>
+
                     {v.description && (
                       <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
                         {v.description}
@@ -162,12 +183,12 @@ export default function VehicleListClient({ initialVehicles }: VehicleListClient
                   <div className="grid grid-cols-2 gap-2 border-t border-border pt-3 text-xs text-bodytext">
                     <div className="flex items-center gap-1.5 font-medium">
                       <Users className="size-4 text-muted-foreground" />
-                      <span>{v.seat_capacity} Seats Capacity</span>
+                      <span>{v.seat_capacity} Passenger Seats</span>
                     </div>
                     <div className="flex items-center justify-end gap-1.5 font-medium">
                       <Tag className="size-4 text-muted-foreground" />
                       <span className="font-semibold text-foreground">
-                        {v.rate_per_day ? `₱${Number(v.rate_per_day).toLocaleString()}/day` : 'Contact for rate'}
+                        {v.rate_per_day ? `${formatPHP(v.rate_per_day, { cents: 'auto' })}/day` : 'Contact for rate'}
                       </span>
                     </div>
                   </div>

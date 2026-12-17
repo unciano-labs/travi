@@ -9,23 +9,29 @@ import { getUnreadNotifications } from '@/actions/notifications';
 export default function AdminNotificationBell() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [isPulsing, setIsPulsing] = useState(false);
-  const supabase = createClient();
 
   useEffect(() => {
-    // Initial fetch
+    const supabase = createClient();
+    let cancelled = false;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let pulseTimer: ReturnType<typeof setTimeout> | null = null;
+
     const fetchInitialCount = async () => {
       const data = await getUnreadNotifications();
-      setUnreadCount(data.length);
+      if (!cancelled) {
+        setUnreadCount(data.length);
+      }
     };
     fetchInitialCount();
 
-    // Subscribe to realtime changes
     const setupRealtime = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) return;
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user || cancelled) return;
 
-      const channelName = `admin-notifications-bell-${Date.now()}`;
-      const channel = supabase
+      const channelName = `admin-notifications-bell-${crypto.randomUUID()}`;
+      channel = supabase
         .channel(channelName)
         .on(
           'postgres_changes',
@@ -33,14 +39,13 @@ export default function AdminNotificationBell() {
             event: 'INSERT',
             schema: 'public',
             table: 'notifications',
-            filter: `user_id=eq.${session.user.id}`
+            filter: `user_id=eq.${user.id}`,
           },
-          (payload: any) => {
+          () => {
             setUnreadCount((prev) => prev + 1);
-            
-            // Trigger animation
             setIsPulsing(true);
-            setTimeout(() => setIsPulsing(false), 3000);
+            if (pulseTimer) clearTimeout(pulseTimer);
+            pulseTimer = setTimeout(() => setIsPulsing(false), 3000);
           }
         )
         .on(
@@ -49,29 +54,27 @@ export default function AdminNotificationBell() {
             event: 'UPDATE',
             schema: 'public',
             table: 'notifications',
-            filter: `user_id=eq.${session.user.id}`
+            filter: `user_id=eq.${user.id}`,
           },
-          (payload: any) => {
-            // Re-fetch to get accurate count if items are marked as read
+          () => {
             fetchInitialCount();
           }
         )
         .subscribe();
-
-      return () => {
-        supabase.removeChannel(channel);
-      };
     };
 
-    const cleanup = setupRealtime();
+    setupRealtime();
+
     return () => {
-      cleanup.then(fn => fn && fn());
+      cancelled = true;
+      if (pulseTimer) clearTimeout(pulseTimer);
+      if (channel) supabase.removeChannel(channel);
     };
-  }, [supabase]);
+  }, []);
 
   return (
-    <Link 
-      href="/admin/notifications" 
+    <Link
+      href="/admin/notifications"
       className="relative flex size-10 items-center justify-center rounded-full text-foreground transition-colors hover:bg-lightprimary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
       title="Notifications"
       aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
@@ -79,7 +82,7 @@ export default function AdminNotificationBell() {
       <div className={`${isPulsing ? 'animate-bounce' : ''}`}>
         <Bell className="size-5" />
       </div>
-      
+
       {unreadCount > 0 && (
         <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-white ring-2 ring-white">
           {unreadCount > 99 ? '99+' : unreadCount}

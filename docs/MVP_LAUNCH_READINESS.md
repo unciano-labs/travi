@@ -8,6 +8,8 @@
 
 > **Legal and tax items (§4.6) are flagged for review by Philippine counsel.** They describe likely obligations, not legal advice.
 
+> **Status on 2026-10-24:** the engineering work in Phases 0–5 is done on branches (`fix/phase-0-hardening` … `fix/phase-4-5-launch`) and tested locally. Sections 1–4 below describe the code **as audited on 2026-10-22**, not today. Launch is now blocked only on the human steps in [Phase 6](#phase-6-launch-readiness-1-week): applying the migrations, PayMongo go-live, counsel review of the legal text, and staging UAT. Each phase's "Status" subsection lists what was built and what is left.
+
 ---
 
 ## Contents
@@ -310,7 +312,7 @@ The biggest exposure is RLS, not app code. The anon key is public, so every RLS 
 | ENG-13 | M | **Phone OTP unusable**: SMS is a console mock | `lib/sms.ts` | PH SMS provider (e.g. Semaphore), or disable phone channels at launch | M |
 | ENG-14 | L | **Hygiene**: 52 `console.*`; 19 `process.env` outside `env.ts`; 37 `confirm/alert/prompt`; 8 files > 400 lines; 13 `<img>`; 47 dynamic `await import()` in actions; `getPublicSupabase` copied 3×; `unstable_cache` deprecated in favour of `use cache` | Appendix A | Clean up incrementally under the §3 rules | M |
 | ENG-15 | L | **Dependencies**: unused `stripe`, `@stripe/stripe-js`, `@tanstack/react-query`, `react-hook-form`, `@hookform/resolvers` (pulls vulnerable `fast-uri`); 5 unused Radix primitives; `@types/*` in `dependencies`; `moment` via react-big-calendar | `npm ls`; `npm audit` | Remove them; move the types; date-fns localizer | S |
-| ENG-16 | L | **Repo junk**: tracked `error.html`, `lint_results.txt`, `output.json`, `script_output.txt`, `test-query.*`, `test-vehicles.ts`, `seed-other-transporter.ts`, `scratch/`, `playwright-report/`, `test-results/`; `.gitignore` gaps; `.env.example` untracked; README is boilerplate; outdated landing e2e spec | repo root | `git rm --cached` + ignore; commit `.env.example`; README; fix the spec | S |
+| ENG-16 | L | **Repo junk**: tracked `error.html`, `lint_results.txt`, `output.json`, `script_output.txt`, `test-query.*`, `test-vehicles.ts`, `seed-other-transporter.ts`, `scratch/`, `playwright-report/`, `test-results/`; `.gitignore` gaps; `.env.example` untracked; README is boilerplate; outdated landing e2e spec | repo root | `git rm --cached` + ignore; README (`.env.example` and the landing spec were fixed in Phase 0) | S |
 | ENG-17 | L | **SEO gaps**: no `metadataBase`/canonical; no `noindex` on booking/pay pages; sitemap `lastModified` is `new Date()`; LCP hero image hotlinked from `image.qwenlm.ai` as `<img>` | `app/layout.tsx`; `app/sitemap.ts`; `HeroSection.tsx:69-71` | Add them; self-host the hero with `next/image priority` | S |
 
 ### 4.5 Operations
@@ -379,6 +381,23 @@ The biggest exposure is RLS, not app code. The anon key is public, so every RLS 
 
 **Exit criteria:** `npm audit` shows no critical issues; no credentials in source; production refuses to boot without secrets; staging exists; QA gate green.
 
+#### Phase 0 status (2026-10-22, branch `fix/phase-0-hardening`)
+
+| Task | Status | Notes |
+|---|---|---|
+| 0.1 Next.js upgrade | ✅ Done | `next` + `eslint-config-next` 16.3.8; `npm audit` shows no critical |
+| 0.2 Hardcoded credentials | ✅ Code done · ⏳ **Human** | `/api/test-login` deleted; admin login pre-fill and hint removed. **Still to do:** rotate the passwords of `admin@travi.ph` and the old test account; delete `ADMIN_PWD` from `.env.local` |
+| 0.3 Fail-closed secrets | ✅ Done | `lib/env.ts`: with `APP_ENV`/`VERCEL_ENV=production`, 12 secrets are required at startup and PayMongo must be `sk_live_`. Dedicated `OTP_SECRET`; `NEXT_PUBLIC_SERVICE_ROLE_KEY` fallback removed; cron fails closed (constant-time compare); OTP codes no longer logged; SMS mock refuses in production |
+| 0.4 JSON-LD XSS | ✅ Done | `lib/json-ld.ts` `serializeJsonLd()` (unit test lands with the Phase 5 test runner) |
+| 0.5 Unsafe booking actions | ✅ Done | Organizer "Confirm" removed; `updateBookingStatus` is `pending → canceled` only. `processPayment`: owner + `pending` only, zod, rate limit, server-built return URL |
+| 0.6 Exported helpers | ✅ Done | Notification senders → `lib/notifications.ts`; OTP helpers → `lib/otp.ts` (typed claims, bound to the user); payment verification → `lib/services/payments.ts` (owner-only, `pending → confirmed` only, late payments flagged instead of re-confirmed). The success page requires the owner's session |
+| 0.7 Admin page checks | ✅ Done | `admin/bookings`, `admin/tours` |
+| 0.8 Script guards | ✅ Done | `scripts/update-bookings.js` deleted; write-capable scripts require `CONFIRM_DB_WRITE=<project-ref>`; `test:qa` audit probe is now read-only |
+| 0.9 Environments | 🟡 Partial · ⏳ **Human** | Image host now follows `NEXT_PUBLIC_SUPABASE_URL`. **Still to do:** create the staging Supabase project, enable PITR on production, set the new env vars in Vercel (`APP_ENV`, `OTP_SECRET`, `CRON_SECRET`, …) |
+| 0.10 Truthful marketing | ✅ Code done · ⏳ **Human** | Hero claims, USD prices and invented counts removed; stats show real data only. Migration `20261022120000_hide_seeded_demo_reviews.sql` written; **apply with `supabase db push` after review** |
+
+Also fixed: the outdated landing e2e spec (`e2e/landing-page.spec.ts`). QA gate: lint 0 errors (270 warnings, down from 278), build ✅, `test:qa` 27/27, `test:e2e` 20/20.
+
 ---
 
 ### Phase 1: Database security hardening (≈1.5 weeks)
@@ -399,6 +418,29 @@ The biggest exposure is RLS, not app code. The anon key is public, so every RLS 
 | 1.10 Regenerate types | ENG-05 | `supabase gen types`; add the missing columns (`paymongo_session_id`, `latitude`, `longitude`) via `IF NOT EXISTS` | S |
 
 **Exit criteria:** the RLS test suite passes and every hole in §4.2 rows SEC-01…05, 13, 14, 17 has a failing-before/passing-after test.
+
+#### Phase 1 status (2026-10-23, branch `fix/phase-1-rls`, stacked on `fix/phase-0-hardening`)
+
+Migration `supabase/migrations/20261023090000_rls_hardening.sql`, **written and tested locally, not yet applied**. `npm run test:rls` replays all 35 migrations in PGlite and runs 38 cases as each role. Against the pre-Phase-1 schema (`RLS_BASELINE=1`), 24 attacks succeed. With the migration, all 38 cases pass, and applying it twice is a no-op.
+
+| Task | Status | Notes |
+|---|---|---|
+| 1.1 Roles | ✅ | Self-insert policy dropped; `assign_self_role()` RPC (refuses `admin`); signup and `addAccountType` use it |
+| 1.2 Bookings | ✅ | Traveler UPDATE removed; inserts priced and validated by `booking_quote()` (open, future in Manila time, published, not deleted). **Also fixed a hidden defect:** the seat-count trigger ran with the traveler's rights and silently did nothing, so overbooking protection never fired for real bookings; it is now `SECURITY DEFINER` |
+| 1.3 Transport bookings | ✅ | `FOR ALL` policies replaced; trigger enforces party roles, status transitions, server-only price, schedule/vehicle ownership. Accept/decline schedule updates moved to the service role (they were silent no-ops) |
+| 1.4 Payouts & wallets | ✅ | User payout INSERT dropped; balance RPCs service-role only; non-negative balance CHECK (`NOT VALID`); unique ledger index (skipped with a notice if historical duplicates exist) |
+| 1.5 Profiles & status columns | ✅ | Guard triggers on partner status/ratings, profile email/phone/verification, `booked_count`, tour owner/slug; reviews insert `pending` only; notification inserts server-only, users can only mark read; no hard DELETE on tours/schedules; bookings FKs `RESTRICT`; `rejectOrganizer` fixed |
+| 1.6 PII exposure | 🟡 Partial | Anonymous role gets column-limited SELECT (no phones, addresses, plates, availability notes). **Signed-in users** can still read partner contact columns and their travelers' full profiles (needs views + app query changes; moved to Phase 3) |
+| 1.7 Storage | ✅ | Image MIME types, 10 MB limit, upload only to `<uid>/…`; TourForm/VehicleModal updated |
+| 1.8 Function hygiene | ✅ | `search_path` pinned on definer functions |
+| 1.9 RLS test suite | ✅ | `supabase/tests/rls/` (`npm run test:rls`); ready for CI (Phase 5) |
+| 1.10 Types & missing columns | 🟡 Partial | `paymongo_session_id`, `latitude`, `longitude` added. **Types regeneration needs project access** |
+
+**To apply (human):**
+1. Run `supabase/tests/rls/live-policy-audit.sql` on staging (read-only) and drop any unexpected policy.
+2. Apply with `supabase db push` on staging and smoke-test signup, booking, upload, transport accept and admin reject.
+3. Repeat on production.
+4. Regenerate `types/supabase.ts`.
 
 ---
 
@@ -423,6 +465,33 @@ The biggest exposure is RLS, not app code. The anon key is public, so every RLS 
 
 **Exit criteria:** money-flow test suite green. A staging run with PayMongo **test** keys covers the full lifecycle (book → pay → webhook → release → payout → reject/refund) with ledger = balances and no orphaned payments.
 
+#### Phase 2 status (2026-10-23, branch `fix/phase-2-money`, stacked on `fix/phase-1-rls`)
+
+Migration `supabase/migrations/20261023120000_money_integrity.sql`, **written and tested locally, not yet applied**. `npm run test:rls` now runs 63 database tests: 38 RLS and 25 money-flow.
+
+| Task | Status | Notes |
+|---|---|---|
+| 2.1 Payments table | ✅ | `booking_payments`: one row per PayMongo payment (unique), amount, MDR fee, applied/needs_review. PaymentIntents carry `metadata.booking_id` |
+| 2.2 Confirmation | ✅ | `confirm_booking_payment()`: idempotent, amount-checked, correct organizer wallet, `escrow_deposit` only. Late payments revive the booking when seats remain, else flagged. Shared by the success page and the webhook (`applyPaidPayment`) |
+| 2.3 Webhook | ✅ | HMAC over the raw body (fails closed), re-fetches the payment from PayMongo, `webhook_events` dedupe, 500 on failure for retry |
+| 2.4 Escrow release | ✅ | `release_booking_escrow()` (row-locked, idempotent, Manila dates); scheduled daily in `vercel.json`; Sentry alerts for `no_deposit` and ledger drift |
+| 2.5 Payouts | 🟡 | Atomic `request_payout()` (approved partners, settings minimum, saved method only), `mark_payout_paid`/`reject_payout` (no replay, wallet derived, audited). **Not done:** maker-checker (OPS-07) and encrypting payout account numbers (FIN-20), both moved to Phase 3/5 |
+| 2.6 Refunds | ✅ | `booking_refunds` state machine (one active refund per booking), proportional escrow reversal; traveler cancel and dispute refund use it. Schedule-cancel cascade is Phase 3.2 |
+| 2.7 Platform revenue & MDR | 🟡 | MDR recorded per payment; fee snapshotted per booking. **Not done:** platform ledger and net revenue on organizer dashboards (FIN-15) |
+| 2.8 Settings | ✅ | Singleton read/write fixed, zod + DB bounds, `min_payout_amount`, history table + audit log, no `||` fallbacks |
+| 2.9 Audit & invariants | ✅ | Append-only ledger, non-negative balances, unique ledger references, documented sign convention, `wallet_ledger_drift()` checked by the cron |
+| 2.10 Backfill & reconciliation | 🟡 | `scripts/backfill-escrow-deposits.ts` (dry run by default, guarded). **Not done:** PayMongo settlement reconciliation job and admin finance page/CSV (Phase 3.11) |
+| 2.11 Money-flow tests | ✅ | `supabase/tests/rls/money.test.mjs`; webhook signature verified against real HMACs |
+| 2.12 Transport payouts | ⏸ Deferred (D2) | Removed from the cron (the path never ran); transport stays coordination-only |
+
+**To apply (human), after Phase 1:**
+1. `supabase db push` on staging.
+2. Set `PAYMONGO_WEBHOOK_SECRET` and register the webhook (`payment.paid`) in the PayMongo dashboard.
+3. Run the backfill dry run, then run it with `--apply`.
+4. Check `select * from wallet_ledger_drift()`.
+5. Run a full test-mode lifecycle: book → pay → return → webhook → release → payout → reject → refund.
+6. Repeat on production.
+
 ---
 
 ### Phase 3: Business-logic completion (≈2.5 weeks)
@@ -446,6 +515,42 @@ The biggest exposure is RLS, not app code. The anon key is public, so every RLS 
 
 **Exit criteria:** authenticated e2e journeys pass for each role (see Phase 5), with no stub forms and no `#` links in navigation.
 
+#### Phase 3 status (2026-10-24, branch `fix/phase-3-product`, stacked on `fix/phase-2-money`)
+
+Built in two waves of parallel workstreams and merged with integration fixes. QA gate on the merged branch:
+- lint: 0 errors; warnings down to 112 from 278 at the start of Phase 0.
+- build: passes, with no "Dynamic server usage" errors left.
+- `test:rls`: 223/223.
+- `test:qa`: 27/27.
+- `test:e2e`: 27/27, including new auth-flow specs.
+
+Eight migrations (`20261024090000` … `20261025120000`) are **written and tested locally, not applied**.
+
+| Task | Status | Notes |
+|---|---|---|
+| 3.1 Booking guards & UX | ✅ | Server/DB guards; booking detail page (receipt, pay now with intent reuse, cancel, dispute); private tours book the whole group (D3: seats = capacity, price × capacity); `seats_consumed` makes capacity edits safe |
+| 3.2 Schedule cancellation cascade | ✅ | `cancelScheduleWithBookings`: refunds, cancellations, traveler + transporter notifications, retryable, audited |
+| 3.3 Partner approval & KYC | ✅ | New partners `pending`; KYC fields + private document bucket; admin review (approve / reject / request info) with signed URLs; publish, discovery and payouts gated on approval |
+| 3.4 Accounts | ✅ | Password reset (with recovery marker cookie), signup trigger + email verification gate on booking, role picker, safe `?next=`, traveler/organizer profile saves, phone OTP hidden (D5) |
+| 3.5 Discovery | ✅ | `/tours` catalog (SQL search RPC, filters, pagination, SEO), hero search, real links, cached detail, noindex booking pages. Temporary fallback until the migration is applied |
+| 3.6 Communications | ✅ | One sender, escaped templates, traveler confirmation / review / cancel / dispute / reminder emails, reminder cron |
+| 3.7 Disputes | 🟡 | Reason required, notifications, admin resolve with refund history. **Not done:** evidence uploads, admin case notes |
+| 3.8 Reviews | ✅ | Traveler reviews of completed trips, admin queue, rating trigger, `tour_rating_summary` |
+| 3.9 Publish rules | ✅ | Checklist in TourForm + DB guard; archive blocked with active future bookings |
+| 3.10 Transport (D2 coordination only) | ✅ | DB double-booking prevention, atomic accept, organizer cancel, date-gated completion, Manila times, organizer + admin transport pages |
+| 3.11 Admin tooling | ✅ | Finance KPIs + CSV exports, payments-needing-review resolution, maker-checker payouts (threshold, off by default), users/suspend, audit log, tour unpublish/hold, admin cancel/refund, net earnings for organizers |
+| 3.12 Legacy action migration | 🟡 | All actions touched in Phase 3 follow §3.2. Remaining legacy: parts of `actions/vehicles.ts` getters, `actions/notifications.ts` reads, `/api/*` Bearer routes (D6) |
+| SEC-13 signed-in PII | ✅ | Owner-only base tables; `public_*` views, `organizer_traveler_contacts()`, `available_vehicles()` |
+
+**To apply (human):**
+1. Run `live-policy-audit.sql` on staging.
+2. `supabase db push` all `2026102*` migrations in order (staging first). Check the NOTICEs: corrected `booked_count` rows, ledger duplicates, schedules over capacity.
+3. Verify the `public_*` view embeds through PostgREST.
+4. Delete `lib/data/tours-fallback.ts`.
+5. Set Supabase Auth URLs and turn on "Confirm email".
+6. Verify the Resend domain.
+7. Ask existing partners to complete KYC.
+
 ---
 
 ### Phase 4: Legal, content and trust (≈1 week of engineering; external legal in parallel from Phase 0)
@@ -461,6 +566,27 @@ The biggest exposure is RLS, not app code. The anon key is public, so every RLS 
 | 4.7 Merchant transparency | LEG-06 | Organizer legal name + contact on tour pages; complaints process linked from bookings | S |
 
 **Exit criteria:** counsel sign-off on policies and the payments structure; all footer and legal links live; acceptance records stored.
+
+#### Phase 4 status (2026-10-24, branch `fix/phase-4-5-launch`)
+
+Engineering is done. The policy text is a **draft** written from how the code actually behaves; it is not legal advice and is not in effect until counsel signs off. One migration (`20261026090000_legal_consent_privacy_support.sql`) is written and tested locally, not applied. QA on the branch: `test:rls` 261/261 (38 new), `test:e2e` 40/40 (13 new legal-page specs).
+
+| Task | Status | Notes |
+|---|---|---|
+| 4.1 Legal opinions | ⬜ external | Counsel + tax adviser. Blocks D1, 4.6 and the final policy text |
+| 4.2 Policy pages | ✅ draft | `/terms`, `/privacy`, `/refund-policy`, `/cookies`, `/partner-terms`, `/about`, `/faq`, `/contact`; "Draft — pending review" banner while `LEGAL_REVIEW_COMPLETE` is false; fee %, escrow days and payout minimum read live from `platform_settings`; footer business identity block. Privacy Notice covers processors, cross-border transfer, retention, RA 10173 rights, DPO, NPC route, 72-hour breach notice |
+| 4.3 Consent capture | ✅ | `legal_acceptances` (append-only, versioned): signup (18+, Terms, Privacy) via a `user_profiles` trigger, checkout (`checkout_terms` per booking, recorded before PayMongo), partner onboarding (`partner_terms`). IP stored only as an HMAC hash |
+| 4.4 Partner agreements | ✅ draft | `/partner-terms` (commission, escrow, payouts, cancellations, KYC). Contains two clauses not built yet: chargeback deduction from future earnings, liability cap. Counsel to confirm |
+| 4.5 Data subject rights | ✅ | "Your data" card on every profile: JSON export of the user's own data (audited), correction and deletion requests (`data_requests`), admin workflow at `/admin/requests`. Deletion is manual because booking and ledger records must be retained. Breach procedure in `docs/RUNBOOK.md` |
+| 4.6 Invoicing / tax | ⬜ blocked | Waits for 4.1 |
+| 4.7 Merchant transparency | ✅ | "Operated by" card on tour pages (Phase 3); `/contact` complaint topics for organizers and transporters (`support_messages`, rate-limited, honeypot) |
+| LEG-07 truthful claims | ✅ | Removed Visa/Mastercard/QRPh logos (only GCash and Maya are accepted), traveler-added transport (D2), "best organizers" superlative; "free cancellation" links to the refund policy |
+
+**To apply (human):**
+1. Fill every placeholder in `lib/legal/company.ts`: registered name, DTI/SEC authority and number, TIN, registered address, support email/phone/hours/response time, DPO name and email, NPC registration number (if required), retention periods, and each document's `effectiveDate`.
+2. Counsel reviews all five policies and the checkout wording; bump each `version` they change; then set `LEGAL_REVIEW_COMPLETE = true`.
+3. Make the support inbox and DPO addresses real, monitored mailboxes.
+4. Apply `20261026090000` **before** deploying this code: checkout and partner onboarding fail closed without `legal_acceptances`.
 
 ---
 
@@ -481,6 +607,24 @@ The biggest exposure is RLS, not app code. The anon key is public, so every RLS 
 
 **Exit criteria:** CI green and required on PRs; Sentry receiving test errors; uptime alerts firing in a drill; runbook reviewed.
 
+#### Phase 5 status (2026-10-24, branch `fix/phase-4-5-launch`)
+
+Built in parallel workstreams and merged with Phase 4. QA gate on the merged branch: lint 0 errors (warnings down to 95 from 278 at the start of Phase 0); type-check clean; build passes; `test:unit` 244/244; `test:rls` 290/290; `test:qa` 27/27; `test:e2e` 40 passed, 11 skipped (the signed-in suite skips without staging credentials). One migration (`20261026100000_otp_challenges.sql`) is written and tested locally, not applied.
+
+| Task | Status | Notes |
+|---|---|---|
+| 5.1 CI pipeline | ✅ | `.github/workflows/ci.yml`: lint, tsc, unit, RLS (PGlite), build on every PR and on pushes to `main`; e2e job against staging when the `E2E_SUPABASE_*` secrets exist. **Human:** make it a required check on `main` |
+| 5.2 Unit tests | ✅ | vitest, 244 tests: pricing/fees, Manila dates, formatters, schemas, webhook signature, email escaping, CSV, password-recovery marker, booking rules. They found and fixed an impossible-date bug (Feb 30 accepted) |
+| 5.3 Authenticated e2e | 🟡 | Per-role `storageState` suites written; they skip until staging seed users and `E2E_*` credentials exist (`e2e/README.md`) |
+| 5.4 Sentry | ✅ | Instrumentation files, `onRequestError`, PII scrubbing (`lib/sentry-scrub.ts`), source maps when `SENTRY_AUTH_TOKEN` is set. Verified against a fake collector. **Human:** DSNs and alert rules (RUNBOOK §11.2) |
+| 5.5 Monitoring & runbook | ✅ | `GET /api/health`; `docs/RUNBOOK.md`. **Human:** uptime checks on `/`, `/api/health`, `/tours` |
+| 5.6 Security headers & MFA | ✅ | CSP, HSTS, frame-ancestors, nosniff, referrer and permissions policies; admin TOTP with an `aal2` gate in middleware and `assertRole`. **Human:** test admin enrol/verify on staging; check CSP signed in |
+| 5.7 OTP rework | ✅ | Hashed codes in `otp_challenges` (expiry, 5 attempts, single use, hourly cap), opaque cookie, per-user rate limits, atomic consume; email change verified at the new address |
+| 5.8 Timezone & formatting | ✅ | `lib/format.ts` is the only money/date formatter, used on booking, payment, wallet, transport, admin and email surfaces. Fixed: schedule dates one day early in western browsers, transporter pickup times in UTC, double minus signs on wallet ledger rows |
+| 5.9 Performance | ✅ | Catalog SQL, cached tour detail, loading/error segments, `metadataBase`, `noindex` (Phase 3); middleware roles query now only on `/admin`, `/dashboard`, `/login`, and every middleware redirect keeps refreshed session cookies |
+| 5.10 Hygiene | ✅ | `unstable_rethrow` in every render-time catch; no stray `console.*`; `env` instead of `process.env`; unused packages removed; repo junk untracked; real README; Bearer API removed (D6); `captureException` keeps PostgREST error messages |
+| ENG-01 dependencies | ✅ | Next 16.4.3 (fixes an unauthenticated RCE in the image optimizer and a Server Actions DoS), Sentry 10.76.2, zod 4.6.7. `npm audit`: no critical/high in runtime dependencies |
+
 ---
 
 ### Phase 6: Launch readiness (≈1 week)
@@ -494,6 +638,31 @@ The biggest exposure is RLS, not app code. The anon key is public, so every RLS 
 | 6.5 Security review | Re-run this audit's checklist; external pen-test of auth/RLS/payments if budget allows |
 | 6.6 Soft launch | Invite-only or single destination; daily reconciliation and invariant checks; on-call rota; rollback plan (Vercel instant rollback + PITR) |
 | 6.7 Go/no-go meeting | Walk the checklist in §6 |
+
+#### Phase 6: what is left (all human; in this order)
+
+Engineering cannot do these: each one changes a shared environment, involves money or a third-party account, or needs a legal or business decision. Details for every step are in [docs/RUNBOOK.md](RUNBOOK.md).
+
+1. **Merge the branches** to `main` in order: `fix/phase-0-hardening`, `fix/phase-1-rls`, `fix/phase-2-money`, `fix/phase-3-product`, `fix/phase-4-5-launch` (or only the last, which contains them all if the earlier ones are already merged). Make CI a required check.
+2. **Create a separate staging Supabase project** (OPS-03) if dev and production still share one. Point Preview deployments and local `.env.local` at staging.
+3. **Apply the migrations on staging** (RUNBOOK §3): run `supabase/tests/rls/live-policy-audit.sql` first, then `npx supabase db push` for every migration from `20261022120000` through `20261026100000`, in filename order. Read the NOTICEs. Then:
+   - escrow backfill dry run, then `--apply` (`scripts/backfill-escrow-deposits.ts`); `wallet_ledger_drift()` explained or empty;
+   - check the `public_*` view embeds through PostgREST; delete `lib/data/tours-fallback.ts`;
+   - regenerate `types/supabase.ts`.
+4. **Supabase Auth settings** (staging, then production): site URL and `/auth/callback` redirect, "Confirm email" on, TOTP MFA enabled.
+5. **Secrets in Vercel** (RUNBOOK §4): `APP_ENV=production`, `OTP_SECRET`, `CRON_SECRET`, PayMongo keys and webhook secret, Upstash, Resend, Sentry DSNs. Production refuses to start without them.
+6. **Resend domain:** verify SPF/DKIM for the sending domain.
+7. **First admin** via SQL (RUNBOOK §5); enrol TOTP; test the MFA flow end to end.
+8. **Legal:** fill `lib/legal/company.ts`, counsel review of all policies and the funds-holding/tax structure (4.1, 4.6), then `LEGAL_REVIEW_COMPLETE = true`. Real support and DPO mailboxes.
+9. **Staging UAT** (6.3) with seeded role accounts; add their credentials as `E2E_*` secrets so the authenticated e2e suite runs in CI. Check CSP signed in (organizer map/uploads, admin charts).
+10. **PayMongo go-live** (6.1): live account, `sk_live_` key, webhook registered with its secret, one small real payment through confirm, release and refund.
+11. **Production:** repeat steps 3–7 with a second person approving the `db push`; backfill with a signed-off reconciliation report.
+12. **Monitoring:** Sentry alert rules (RUNBOOK §11.2), uptime checks on `/`, `/api/health`, `/tours`; route alerts to on-call.
+13. **Supply:** KYC and approve 5–10 real organizers; remove demo data (6.4).
+14. **Open decisions:** D1 (funds-holding model, with counsel) and D4 (who absorbs the PayMongo fee). Set `payout_dual_approval_threshold` if maker-checker is wanted from day one.
+15. **Soft launch and go/no-go** (6.6, 6.7) against the checklist below.
+
+**Known open engineering items (not launch blockers):** dispute evidence uploads and admin case notes (3.7); transport cancel after the vehicle is deactivated (AGENTS.md §6 #16); onboarding document warnings not shown (§6 #17e); duplicate migration timestamp `20260831000000` (needs approval to rename); payout destinations stored in plaintext (FIN-20); `middleware.ts` → `proxy.ts` rename waits for a session-refresh test.
 
 ---
 

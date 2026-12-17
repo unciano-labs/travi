@@ -20,7 +20,7 @@ test.describe('Landing Page Comprehensive E2E Tests', () => {
     // Check Hero Headlines
     const heroHeading = page.getByRole('heading', { level: 1 });
     await expect(heroHeading).toBeVisible();
-    await expect(heroHeading).toHaveText(/explore|discover|travel|experience/i);
+    await expect(heroHeading).toHaveText(/philippines/i);
 
     // Check Search Form Elements if present
     const searchInput = page.locator('input[placeholder*="destination" i], input[placeholder*="search" i]');
@@ -84,5 +84,14 @@ test.describe('Landing Page Comprehensive E2E Tests', () => {
     if (await menuButton.count() > 0) {
       await expect(menuButton.first()).toBeVisible();
     }
+  });
+
+  test('8. Sticky header becomes opaque and visible when scrolling', async ({ page }) => {
+    const header = page.locator('header');
+    await page.evaluate(() => window.scrollTo(0, 600));
+    await expect(header).toHaveClass(/bg-white\/95/);
+    const bg = await header.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(bg).not.toBe('rgba(0, 0, 0, 0)');
+    expect(bg).toMatch(/oklab\(0\.99|255,\s*255,\s*255/);
   });
 });
