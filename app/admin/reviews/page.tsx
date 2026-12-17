@@ -25,7 +25,7 @@ export default async function ReviewsPage() {
       created_at,
       reviewer:user_profiles!reviews_reviewer_profile_id_fkey(full_name, email),
       tour:tours(title),
-      transporter:transporter_profiles!reviews_transporter_id_fkey(company_name, individual_name)
+      transporter:transporter_profiles!reviews_transporter_id_fkey(company_name, display_name)
     `)
     .is('deleted_at', null)
     .order('created_at', { ascending: false });
@@ -45,7 +45,7 @@ export default async function ReviewsPage() {
     created_at: string;
     reviewer: { full_name: string | null; email: string | null } | null;
     tour: { title: string } | null;
-    transporter: { company_name: string | null; individual_name: string | null } | null;
+    transporter: { company_name: string | null; display_name: string | null } | null;
   };
 
   const formattedReviews = ((allReviews ?? []) as unknown as ReviewRow[]).map((r) => {
@@ -53,7 +53,7 @@ export default async function ReviewsPage() {
     if (r.tour) {
       targetName = r.tour.title;
     } else if (r.transporter) {
-      targetName = r.transporter.company_name || r.transporter.individual_name || 'Transporter';
+      targetName = r.transporter.company_name || r.transporter.display_name || 'Transporter';
     }
 
     return {

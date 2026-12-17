@@ -1,9 +1,82 @@
 import { z } from 'zod';
+import { passwordSchema } from '@/lib/schemas/auth';
 
 // zod schemas for the admin console tooling (Phase 3.11): users, payouts, payment reviews,
-// tour moderation, finance filters and CSV exports.
+// tour moderation, finance filters, settings and CSV exports.
 
 export const uuidSchema = z.string().uuid('Invalid id');
+
+export const platformSettingsSchema = z.object({
+  organizer_fee_percent: z
+    .number()
+    .finite('Enter a valid organizer fee')
+    .min(0, 'Organizer fee must be 0% or higher')
+    .max(50, 'Organizer fee cannot exceed 50%'),
+  transporter_fee_percent: z
+    .number()
+    .finite('Enter a valid transporter fee')
+    .min(0, 'Transporter fee must be 0% or higher')
+    .max(50, 'Transporter fee cannot exceed 50%'),
+  escrow_holding_days: z
+    .number()
+    .int('Escrow holding days must be a whole number')
+    .min(0, 'Escrow holding period must be 0 days or higher')
+    .max(60, 'Escrow holding period cannot exceed 60 days'),
+  min_payout_amount: z
+    .number()
+    .finite('Enter a valid minimum payout amount')
+    .positive('Minimum payout must be greater than ₱0')
+    .max(1_000_000, 'Minimum payout cannot exceed ₱1,000,000')
+    .optional(),
+  // Pesos. null = maker-checker off. Omitted = unchanged.
+  payout_dual_approval_threshold: z
+    .number()
+    .finite('Enter a valid dual-approval threshold')
+    .positive('Dual-approval threshold must be greater than 0')
+    .max(100_000_000)
+    .nullable()
+    .optional(),
+});
+
+export type PlatformSettingsInput = z.infer<typeof platformSettingsSchema>;
+
+export const updateAdminProfileSchema = z
+  .object({
+    fullName: z.string().trim().min(1, 'Display name is required').max(200, 'Display name is too long'),
+    currentPassword: z.string().optional(),
+    newPassword: z.string().optional(),
+    confirmPassword: z.string().optional(),
+  })
+  .superRefine((v, ctx) => {
+    const newPw = v.newPassword ?? '';
+    const curPw = v.currentPassword ?? '';
+    const confPw = v.confirmPassword ?? '';
+    const wantsPasswordChange = newPw.length > 0 || confPw.length > 0;
+    if (!wantsPasswordChange) return;
+
+    if (!curPw) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Enter your current password to set a new one.',
+        path: ['currentPassword'],
+      });
+    }
+    const parsedPw = passwordSchema.safeParse(newPw);
+    if (!parsedPw.success) {
+      ctx.addIssue({
+        code: 'custom',
+        message: parsedPw.error.issues[0]?.message ?? 'Invalid new password',
+        path: ['newPassword'],
+      });
+    }
+    if (newPw !== confPw) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'New passwords do not match.',
+        path: ['confirmPassword'],
+      });
+    }
+  });
 
 export const ROLE_VALUES = ['admin', 'traveler', 'organizer', 'transporter'] as const;
 export type RoleValue = (typeof ROLE_VALUES)[number];

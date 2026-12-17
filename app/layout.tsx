@@ -46,7 +46,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={plusJakartaSans.variable}>
+    <html lang="en" data-scroll-behavior="smooth" className={plusJakartaSans.variable}>
       <body>
         {children}
         <Analytics />

@@ -74,7 +74,7 @@ export default function HeroSection() {
     : DESTS.filter(d => d.name.toLowerCase().includes(destQuery.toLowerCase()) || d.tag.toLowerCase().includes(destQuery.toLowerCase())).slice(0, 6);
 
   return (
-    <section className="hero" aria-labelledby="heroTitle">
+    <section id="home" className="hero" aria-labelledby="heroTitle">
       <Image
         className="hero-bg"
         src={HERO_IMAGE}

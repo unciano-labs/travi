@@ -54,9 +54,17 @@ export default function Header() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
+  const solid = scrolled || mobileMenuOpen;
+
   return (
     <>
-      <header className={`fixed inset-x-0 top-0 z-50 transition-all duration-300 ${scrolled ? 'bg-white/95 backdrop-blur-md shadow-sm' : 'bg-transparent'}`}>
+      <header
+        className={`fixed inset-x-0 top-0 z-50 transition-all duration-300 ${
+          solid
+            ? 'bg-white/95 backdrop-blur-md shadow-md border-b border-slate-200/80'
+            : 'bg-gradient-to-b from-slate-950/70 via-slate-950/35 to-transparent'
+        }`}
+      >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16 lg:h-20">
             <Link href="/" className="flex items-center gap-2.5">
@@ -65,7 +73,7 @@ export default function Header() {
                 <path d="M16 4C10 4 6 8.5 6 14c0 6 5 11 10 14 5-3 10-8 10-14C26 8.5 22 4 16 4z" fill="#0EA5E9"/>
                 <path d="M16 10c-3 0-5 2-5 5s2 5 5 5 5-2 5-5-2-5-5-5z" fill="white" opacity=".9"/>
               </svg>
-              <span className={`text-xl font-extrabold tracking-tight ${scrolled ? 'text-brand-navy' : 'text-white'}`}>Travi</span>
+              <span className={`text-xl font-extrabold tracking-tight transition-colors ${solid ? 'text-brand-navy' : 'text-white'}`}>Travi</span>
             </Link>
 
             <nav className="hidden lg:flex items-center gap-8 text-sm font-semibold">
@@ -78,10 +86,10 @@ export default function Header() {
                     key={link.name}
                     href={link.href}
                     aria-current={active ? 'page' : undefined}
-                    className={`transition-colors ${
+                    className={`transition-colors py-1 ${
                       active
-                        ? (scrolled ? 'text-brand-dark border-b-2 border-brand-dark pb-1' : 'text-sky-300 border-b-2 border-sky-300 pb-1')
-                        : (scrolled ? 'text-slate-600 hover:text-brand-dark' : 'text-slate-200 hover:text-sky-300')
+                        ? (solid ? 'text-brand-dark border-b-2 border-brand-dark' : 'text-sky-300 border-b-2 border-sky-300')
+                        : (solid ? 'text-slate-700 hover:text-brand-dark' : 'text-white/90 hover:text-sky-300')
                     }`}
                   >
                     {link.name}
@@ -92,23 +100,39 @@ export default function Header() {
 
             <div className="hidden lg:flex items-center gap-3">
               {user ? (
-                <a href="/dashboard" className="flex items-center gap-2 group">
-                  <div className={`w-8 h-8 rounded-full flex items-center justify-center overflow-hidden border ${scrolled ? 'bg-slate-100 border-slate-200' : 'bg-white/10 border-white/20'}`}>
+                <a
+                  href="/dashboard"
+                  className={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-bold transition-colors group ${
+                    solid
+                      ? 'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200'
+                      : 'bg-white/15 hover:bg-white/25 text-white border border-white/25 backdrop-blur-sm'
+                  }`}
+                >
+                  <div className={`w-7 h-7 rounded-full flex items-center justify-center overflow-hidden border ${solid ? 'bg-white border-slate-200' : 'bg-white/15 border-white/25'}`}>
                     {user.profile?.avatar_url ? (
                       <img src={user.profile.avatar_url} alt="Avatar" className="w-full h-full object-cover" />
                     ) : (
-                      <User size={16} className={`${scrolled ? 'text-slate-400 group-hover:text-brand' : 'text-white'}`} />
+                      <User size={15} className={`${solid ? 'text-slate-600 group-hover:text-brand-dark' : 'text-white'}`} />
                     )}
                   </div>
-                  <span className={`text-sm font-semibold ${scrolled ? 'text-slate-700' : 'text-white'}`}>Dashboard</span>
+                  <span>Dashboard</span>
                 </a>
               ) : (
-                <a href="/login" className={`text-sm font-semibold ${scrolled ? 'text-slate-600' : 'text-white'}`}>Sign In</a>
+                <a
+                  href="/login"
+                  className={`rounded-xl px-4 py-2 text-sm font-bold transition-colors ${
+                    solid
+                      ? 'bg-brand-navy hover:bg-brand-deep text-white shadow-xs'
+                      : 'bg-white/15 hover:bg-white/25 text-white border border-white/25 backdrop-blur-sm'
+                  }`}
+                >
+                  Sign In
+                </a>
               )}
             </div>
 
             <button
-              className={`lg:hidden p-2 rounded-lg ${scrolled ? 'text-slate-800' : 'text-white'}`}
+              className={`lg:hidden p-2 rounded-lg transition-colors ${solid ? 'text-slate-800 hover:bg-slate-100' : 'text-white hover:bg-white/10'}`}
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
               aria-expanded={mobileMenuOpen}

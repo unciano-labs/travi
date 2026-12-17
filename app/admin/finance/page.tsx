@@ -6,6 +6,7 @@ import { dateRangeSchema, firstParam } from '@/lib/schemas/admin-tools';
 import PageHeader from '@/components/ui/PageHeader';
 import FinanceClient, { type FinanceSummary } from '@/components/admin/FinanceClient';
 import PaymentsReviewClient, { type ReviewPayment } from '@/components/admin/PaymentsReviewClient';
+import { getAdminFinanceSummaryFallback } from '@/lib/admin/fallbacks';
 
 type Embed<T> = T | T[] | null | undefined;
 const one = <T,>(value: Embed<T>): T | null => (Array.isArray(value) ? value[0] ?? null : value ?? null);
@@ -99,27 +100,30 @@ export default async function AdminFinancePage({ searchParams }: { searchParams:
       .order('resolved_at', { ascending: false })
       .limit(20),
   ]);
-  if (summaryRes.error) captureException(summaryRes.error, { action: 'AdminFinancePage summary' });
+  const summaryMissing = summaryRes.error?.code === 'PGRST202';
+  if (summaryRes.error && !summaryMissing) captureException(summaryRes.error, { action: 'AdminFinancePage summary' });
 
   const raw = (Array.isArray(summaryRes.data) ? summaryRes.data[0] : summaryRes.data) as Record<string, number | string> | null;
   const n = (key: string) => Number(raw?.[key] ?? 0);
-  const summary: FinanceSummary | null = raw
-    ? {
-        gmv: n('gmv'),
-        paymentsCount: n('payments_count'),
-        platformFees: n('platform_fees'),
-        mdr: n('mdr'),
-        refunds: n('refunds'),
-        refundsCount: n('refunds_count'),
-        escrowLiability: n('escrow_liability'),
-        availableLiability: n('available_liability'),
-        pendingPayouts: n('pending_payouts'),
-        pendingPayoutsCount: n('pending_payouts_count'),
-        needsReviewAmount: n('needs_review_amount'),
-        needsReviewCount: n('needs_review_count'),
-        ledgerDriftCount: n('ledger_drift_count'),
-      }
-    : null;
+  const summary: FinanceSummary | null = summaryMissing
+    ? await getAdminFinanceSummaryFallback(admin, from, to)
+    : raw
+      ? {
+          gmv: n('gmv'),
+          paymentsCount: n('payments_count'),
+          platformFees: n('platform_fees'),
+          mdr: n('mdr'),
+          refunds: n('refunds'),
+          refundsCount: n('refunds_count'),
+          escrowLiability: n('escrow_liability'),
+          availableLiability: n('available_liability'),
+          pendingPayouts: n('pending_payouts'),
+          pendingPayoutsCount: n('pending_payouts_count'),
+          needsReviewAmount: n('needs_review_amount'),
+          needsReviewCount: n('needs_review_count'),
+          ledgerDriftCount: n('ledger_drift_count'),
+        }
+      : null;
 
   return (
     <>

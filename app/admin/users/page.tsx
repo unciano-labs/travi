@@ -5,6 +5,7 @@ import { captureException } from '@/lib/logger';
 import { ROLE_VALUES, firstParam, pageNumber, sanitizeSearch, type RoleValue } from '@/lib/schemas/admin-tools';
 import PageHeader from '@/components/ui/PageHeader';
 import UsersClient, { type AdminUser } from '@/components/admin/UsersClient';
+import { getAuthUserStatusFallback } from '@/lib/admin/fallbacks';
 
 const PAGE_SIZE = 25;
 
@@ -44,12 +45,17 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
   if (error) captureException(error, { action: 'AdminUsersPage' });
 
   const rows = (data ?? []) as unknown as ProfileRow[];
-  const status = new Map<string, { banned_until: string | null; last_sign_in_at: string | null }>();
+  let status = new Map<string, { banned_until: string | null; last_sign_in_at: string | null }>();
   if (rows.length > 0) {
-    const { data: auth, error: authError } = await admin.rpc('admin_auth_user_status', { p_user_ids: rows.map((r) => r.user_id) });
-    if (authError) captureException(authError, { action: 'AdminUsersPage auth status' });
-    for (const s of (auth ?? []) as { user_id: string; banned_until: string | null; last_sign_in_at: string | null }[]) {
-      status.set(s.user_id, s);
+    const userIds = rows.map((r) => r.user_id);
+    const { data: auth, error: authError } = await admin.rpc('admin_auth_user_status', { p_user_ids: userIds });
+    if (authError?.code === 'PGRST202') {
+      status = await getAuthUserStatusFallback(admin, userIds);
+    } else {
+      if (authError) captureException(authError, { action: 'AdminUsersPage auth status' });
+      for (const s of (auth ?? []) as { user_id: string; banned_until: string | null; last_sign_in_at: string | null }[]) {
+        status.set(s.user_id, s);
+      }
     }
   }
 

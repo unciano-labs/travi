@@ -2,20 +2,24 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
+import ScrollReveal from './ScrollReveal';
 
 export default function DestinationsSection() {
   return (
-    <section id="destinations" className="py-16 lg:py-24">
+    <section id="destinations" className="scroll-mt-20 py-16 lg:py-24">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-end justify-between gap-4 mb-10">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-widest text-brand mb-2">Explore</p>
-            <h2 className="text-2xl lg:text-3xl font-extrabold text-slate-900">Popular Destinations</h2>
+        <ScrollReveal>
+          <div className="flex items-end justify-between gap-4 mb-10">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-widest text-brand mb-2">Explore</p>
+              <h2 className="text-2xl lg:text-3xl font-extrabold text-slate-900">Popular Destinations</h2>
+            </div>
+            <Link href="/destinations" className="shrink-0 text-xs font-bold border border-slate-200 rounded-lg px-4 py-2 hover:border-brand hover:text-brand-dark transition-colors">View All →</Link>
           </div>
-          <Link href="/destinations" className="shrink-0 text-xs font-bold border border-slate-200 rounded-lg px-4 py-2 hover:border-brand hover:text-brand-dark transition-colors">View All →</Link>
-        </div>
+        </ScrollReveal>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <ScrollReveal delayMs={100}>
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           <Link href="/tours?destination=Palawan" className="group relative rounded-2xl overflow-hidden lg:col-span-2 h-72 lg:h-96 shadow-card">
             <Image loading="lazy"
               src="https://images.unsplash.com/photo-1518509562904-e7ef99cdcc86?auto=format&fit=crop&w=1200&q=80"
@@ -63,6 +67,7 @@ export default function DestinationsSection() {
             </Link>
           </div>
         </div>
+        </ScrollReveal>
 
       </div>
     </section>

@@ -45,14 +45,15 @@ export function NotificationBell() {
 
     
     const supabase = createClient();
-    let channel: any;
+    let cancelled = false;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
 
     async function setupRealtime() {
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
+      if (!user || cancelled) return;
 
       channel = supabase
-        .channel(`user-notifications-${Date.now()}`)
+        .channel(`user-notifications-${crypto.randomUUID()}`)
         .on(
           'postgres_changes',
           { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${user.id}` },
@@ -70,6 +71,7 @@ export function NotificationBell() {
     setupRealtime();
 
     return () => {
+      cancelled = true;
       clearInterval(interval);
       if (channel) supabase.removeChannel(channel);
     };

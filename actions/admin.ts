@@ -11,16 +11,20 @@ import { notifyOrganizerAccountStatus, notifyTransporterAccountStatus, notifyOrg
 import { sendEmail } from '@/lib/email';
 import { payoutPaidEmail, payoutRejectedEmail } from '@/lib/email-templates';
 import { createRefund } from '@/lib/paymongo';
+import { createClient as createStatelessClient } from '@supabase/supabase-js';
 import { env } from '@/lib/env';
+import { buildPlatformSettingsPatch } from '@/lib/admin/settings';
 
 import { idSchema, rejectSchema } from '@/lib/schemas/admin';
 import {
   modifyUserRoleSchema,
   payoutReasonSchema,
   payoutReferenceSchema,
+  platformSettingsSchema,
   resolvePaymentReviewSchema,
   suspendUserSchema,
   unpublishTourSchema,
+  updateAdminProfileSchema,
   uuidSchema,
 } from '@/lib/schemas/admin-tools';
 
@@ -590,71 +594,153 @@ export async function adminRepublishTour(tourId: string): Promise<ActionResult> 
 
 // ─── Platform settings ───
 
-const platformSettingsSchema = z.object({
-  organizer_fee_percent: z.number().min(0).max(50),
-  transporter_fee_percent: z.number().min(0).max(50),
-  escrow_holding_days: z.number().int().min(0).max(60),
-  min_payout_amount: z.number().positive().max(1_000_000),
-  // Pesos. null = maker-checker off. Omitted = unchanged.
-  payout_dual_approval_threshold: z.number().positive('Dual-approval threshold must be greater than 0').max(100_000_000).nullable().optional(),
-});
-
-export async function updatePlatformSettings(input: z.input<typeof platformSettingsSchema>): Promise<ActionResult> {
+export async function updatePlatformSettings(
+  input: z.input<typeof platformSettingsSchema>
+): Promise<ActionResult<{ updatedAt?: string }>> {
   try {
     const data = platformSettingsSchema.parse(input);
     const { profile } = await requireAdminMutation();
 
     // Service role: platform_settings is admin-only to write. The table holds a single row (uuid id).
     const admin = createAdminClient({ admin: true });
-    const { data: current, error: readError } = await admin
+    const now = new Date().toISOString();
+
+    const { data: currentRow, error: readError } = await admin
       .from('platform_settings')
       .select('*')
       .order('updated_at', { ascending: false })
       .limit(1)
-      .single();
-    if (readError || !current) throw new Error('Platform settings row not found');
+      .maybeSingle();
+    if (readError) throw readError;
 
-    const update: Record<string, unknown> = {
-      organizer_fee_percent: data.organizer_fee_percent,
-      transporter_fee_percent: data.transporter_fee_percent,
-      escrow_holding_days: data.escrow_holding_days,
-      min_payout_amount: data.min_payout_amount,
-    };
-    if (data.payout_dual_approval_threshold !== undefined) {
-      update.payout_dual_approval_threshold = data.payout_dual_approval_threshold;
+    let current = currentRow as Record<string, unknown> | null;
+    if (!current) {
+      const { data: created, error: insertError } = await admin
+        .from('platform_settings')
+        .insert({
+          organizer_fee_percent: data.organizer_fee_percent,
+          transporter_fee_percent: data.transporter_fee_percent,
+          escrow_holding_days: data.escrow_holding_days,
+          updated_by: profile.id,
+          updated_at: now,
+        })
+        .select('*')
+        .single();
+      if (insertError || !created) throw insertError ?? new Error('Could not initialize platform settings row');
+      current = created as Record<string, unknown>;
+    }
+
+    const built = buildPlatformSettingsPatch(data, current);
+    if (!built.ok) {
+      return { success: false, error: built.error };
     }
 
     const { error } = await admin
       .from('platform_settings')
-      .update({ ...update, updated_by: profile.id, updated_at: new Date().toISOString() })
-      .eq('id', current.id);
+      .update({ ...built.patch, updated_by: profile.id, updated_at: now })
+      .eq('id', current.id as string);
     if (error) throw error;
 
     // platform_settings_history keeps every version (DB trigger); this adds who/why to the admin audit log.
     await logMutation({
       adminProfileId: profile.id,
       entityType: 'platform_settings',
-      entityId: current.id,
+      entityId: current.id as string,
       action: 'update',
       diff: {
-        before: {
-          organizer_fee_percent: current.organizer_fee_percent,
-          transporter_fee_percent: current.transporter_fee_percent,
-          escrow_holding_days: current.escrow_holding_days,
-          min_payout_amount: current.min_payout_amount,
-          payout_dual_approval_threshold: current.payout_dual_approval_threshold ?? null,
-        },
-        after: update,
+        before: built.before,
+        after: built.patch,
       },
     });
 
     revalidatePath('/admin/settings');
     revalidatePath('/admin/payouts');
+    revalidatePath('/admin/audit');
     // Policy pages quote the fee %, holding days and payout minimum (lib/legal/settings.ts).
     updateTag('platform-settings');
-    return { success: true };
+    return { success: true, updatedAt: now };
   } catch (error: unknown) {
     captureException(error, { action: 'updatePlatformSettings' });
     return { success: false, error: errorMessage(error, 'Failed to update platform settings') };
+  }
+}
+
+// ─── Admin profile & password ───
+
+export async function updateAdminProfile(
+  input: unknown
+): Promise<ActionResult<{ nameUpdated?: boolean; passwordUpdated?: boolean }>> {
+  try {
+    const data = updateAdminProfileSchema.parse(input);
+    const { user, profile, supabase } = await requireSession();
+    await assertRole(user.id, 'admin');
+    await assertRateLimit(profile.id, 'mutation');
+
+    const wantsPasswordChange = Boolean(data.newPassword && data.newPassword.length > 0);
+    if (wantsPasswordChange) {
+      await assertRateLimit(`admin-pw:${profile.id}`, 'auth');
+      if (!user.email) {
+        return { success: false, error: 'No email address on this account.' };
+      }
+
+      // Verify current password on a stateless client so the admin's aal2 cookie session stays intact.
+      const verifyClient = createStatelessClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const { error: signInError } = await verifyClient.auth.signInWithPassword({
+        email: user.email,
+        password: data.currentPassword ?? '',
+      });
+      if (signInError) {
+        return { success: false, error: 'Current password is incorrect.' };
+      }
+    }
+
+    const existingName = (profile.full_name ?? '').trim();
+    const nameChanged = data.fullName !== existingName;
+    if (!nameChanged && !wantsPasswordChange) {
+      return { success: true, nameUpdated: false, passwordUpdated: false };
+    }
+
+    const now = new Date().toISOString();
+    if (nameChanged) {
+      const { error: profileError } = await supabase
+        .from('user_profiles')
+        .update({ full_name: data.fullName, updated_at: now })
+        .eq('id', profile.id);
+      if (profileError) throw profileError;
+    }
+
+    if (wantsPasswordChange) {
+      const { error: pwError } = await supabase.auth.updateUser({ password: data.newPassword! });
+      if (pwError) {
+        return { success: false, error: pwError.message || 'Could not update password.' };
+      }
+      const { error: signOutError } = await supabase.auth.signOut({ scope: 'others' });
+      if (signOutError) captureException(signOutError, { action: 'updateAdminProfile:signOutOthers' });
+    }
+
+    await logMutation({
+      adminProfileId: profile.id,
+      entityType: 'user_profile',
+      entityId: profile.id,
+      action:
+        wantsPasswordChange && nameChanged
+          ? 'update_profile_and_password'
+          : wantsPasswordChange
+            ? 'change_password'
+            : 'update_profile',
+      notes: wantsPasswordChange ? 'Updated admin credentials via Admin Settings' : 'Updated admin display name',
+      diff: nameChanged
+        ? { before: { full_name: profile.full_name ?? null }, after: { full_name: data.fullName } }
+        : undefined,
+    });
+
+    revalidatePath('/admin/settings');
+    revalidatePath('/admin', 'layout');
+    return { success: true, nameUpdated: nameChanged, passwordUpdated: wantsPasswordChange };
+  } catch (error: unknown) {
+    captureException(error, { action: 'updateAdminProfile' });
+    return { success: false, error: errorMessage(error, 'Failed to update admin profile') };
   }
 }

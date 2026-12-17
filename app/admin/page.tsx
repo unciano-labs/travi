@@ -12,6 +12,7 @@ import BarChart from '@/components/ui/charts/BarChart';
 import DonutChart from '@/components/ui/charts/DonutChart';
 import { captureException } from '@/lib/logger';
 import { formatDate, formatDateOfInstant, formatNumber, formatPHP, formatTimeOfInstant } from '@/lib/format';
+import { getAdminBookingStatsFallback } from '@/lib/admin/fallbacks';
 
 const CHART_MONTHS = 6;
 const STATUS_BREAKDOWN: { status: string; label: string; color: string; dot: string }[] = [
@@ -56,27 +57,32 @@ export default async function AdminDashboard() {
     recentActivityRes,
     statsRes
   ] = await Promise.all([
-    admin.from('user_profiles').select('*', { count: 'exact', head: true }),
-    admin.from('tours').select('*', { count: 'exact', head: true }).eq('status', 'published'),
-    admin.from('bookings').select('*', { count: 'exact', head: true }).eq('status', 'confirmed'),
-    admin.from('transporter_profiles').select('*', { count: 'exact', head: true }).eq('status', 'approved'),
+    admin.from('user_profiles').select('*', { count: 'exact', head: true }).is('deleted_at', null),
+    admin.from('tours').select('*', { count: 'exact', head: true }).eq('status', 'published').is('deleted_at', null),
+    admin.from('bookings').select('*', { count: 'exact', head: true }).is('deleted_at', null),
+    admin.from('transporter_profiles').select('*', { count: 'exact', head: true }).eq('status', 'approved').is('deleted_at', null),
     admin.from('bookings')
       .select('id, total_amount, created_at, seats, status, user_profiles(full_name), tour_schedules(tours(title))')
+      .is('deleted_at', null)
       .order('created_at', { ascending: false })
       .limit(5),
     // Aggregated in SQL (per Manila month): no PostgREST row cap, no JS sums (AGENTS.md §6 23c).
     admin.rpc('admin_booking_stats', { p_months: CHART_MONTHS }),
   ]);
-  if (statsRes.error) captureException(statsRes.error, { action: 'AdminDashboard admin_booking_stats' });
+  const rpcMissing = statsRes.error?.code === 'PGRST202';
+  if (statsRes.error && !rpcMissing) captureException(statsRes.error, { action: 'AdminDashboard admin_booking_stats' });
+  const rawMonthStats = rpcMissing
+    ? await getAdminBookingStatsFallback(admin, CHART_MONTHS)
+    : ((statsRes.data ?? []) as MonthStats[]);
 
   const stats: { name: string; value: string; icon: typeof Users; tone: StatTone; href?: string }[] = [
-    { name: 'Total Users', value: formatNumber(usersRes.count || 0), icon: Users, tone: 'primary' },
+    { name: 'Total Users', value: formatNumber(usersRes.count || 0), icon: Users, tone: 'primary', href: '/admin/users' },
     { name: 'Active Tours', value: formatNumber(toursRes.count || 0), icon: MapIcon, tone: 'success', href: '/admin/tours' },
     { name: 'Total Bookings', value: formatNumber(bookingsRes.count || 0), icon: CreditCard, tone: 'info', href: '/admin/bookings' },
     { name: 'Transporters', value: formatNumber(transportersRes.count || 0), icon: Bus, tone: 'warning', href: '/admin/transporters' },
   ];
 
-  const monthStats = ((statsRes.data ?? []) as MonthStats[]).map((m) => ({ ...m, label: monthLabel(String(m.month)) }));
+  const monthStats = rawMonthStats.map((m) => ({ ...m, label: monthLabel(String(m.month)) }));
   const months = monthStats.map((m) => ({ key: String(m.month), label: m.label }));
   const bookingsPerMonth = monthStats.map((m) => Number(m.bookings) || 0);
   const revenuePerMonth = monthStats.map((m) => Number(m.revenue) || 0);

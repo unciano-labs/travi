@@ -14,6 +14,7 @@ export default async function OrganizersPage() {
   const { data: organizers, error } = await admin
     .from('organizer_profiles')
     .select('*, user_profiles(email)')
+    .is('deleted_at', null)
     .order('created_at', { ascending: false });
 
   if (error) {
@@ -39,6 +40,7 @@ export default async function OrganizersPage() {
   const { data: bookings } = await admin
     .from('bookings')
     .select('total_amount, tour_schedules!inner(tours!inner(organizer_id))')
+    .is('deleted_at', null)
     .in('status', ['confirmed', 'completed']);
 
   const revenueMap = new Map<string, number>();
@@ -56,7 +58,8 @@ export default async function OrganizersPage() {
   const { data: tours } = await admin
     .from('tours')
     .select('organizer_id')
-    .eq('status', 'published');
+    .eq('status', 'published')
+    .is('deleted_at', null);
 
   const toursCountMap = new Map<string, number>();
   if (tours) {
@@ -69,6 +72,11 @@ export default async function OrganizersPage() {
 
   const organizersWithStats = (organizers || []).map((org) => ({
     ...org,
+    legal_name: org.legal_name ?? null,
+    tin: org.tin ?? null,
+    business_registration_no: org.business_registration_no ?? null,
+    review_note: org.review_note ?? null,
+    info_requested_at: org.info_requested_at ?? null,
     revenue: revenueMap.get(org.id) || 0,
     activeTours: toursCountMap.get(org.id) || 0,
     accreditation_no: org.dot_accreditation_no ?? null,

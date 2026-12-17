@@ -1,5 +1,6 @@
 import { requireSession, assertRole } from '@/lib/auth-helpers';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { captureException } from '@/lib/logger';
 import { PayoutsClient, type AdminPayout } from '@/components/admin/PayoutsClient';
 import PageHeader from '@/components/ui/PageHeader';
 import { maskAccountNumber } from '@/lib/finance-format';
@@ -16,10 +17,10 @@ interface PayoutRow {
   admin_notes: string | null;
   created_at: string;
   updated_at: string;
-  approved_at: string | null;
-  approved_by: string | null;
+  approved_at?: string | null;
+  approved_by?: string | null;
   payout_method: { method?: string; account_name?: string; account_number?: string; bank_name?: string; account?: string } | null;
-  approver: Embed<{ full_name: string | null }>;
+  approver?: Embed<{ full_name: string | null }>;
   user_wallets: Embed<{
     user_profiles: Embed<{
       full_name: string | null;
@@ -37,32 +38,49 @@ export default async function AdminPayoutsPage() {
   // Service role: admin console read, authorized above (AGENTS.md §5.3).
   const admin = createAdminClient({ admin: true });
 
-  const [{ data: payouts }, { data: settings }] = await Promise.all([
+  const walletSelect = `
+    user_wallets (
+      user_profiles (
+        full_name,
+        email,
+        organizer_profiles ( company_name, display_name ),
+        transporter_profiles ( company_name, display_name )
+      )
+    )
+  `;
+
+  const [fullPayoutsRes, settingsRes] = await Promise.all([
     admin
       .from('payout_requests')
       .select(`
         id, amount, status, admin_notes, created_at, updated_at, approved_at, approved_by, payout_method,
         approver:user_profiles!approved_by ( full_name ),
-        user_wallets (
-          user_profiles (
-            full_name,
-            email,
-            organizer_profiles ( company_name, display_name ),
-            transporter_profiles ( company_name, display_name )
-          )
-        )
+        ${walletSelect}
       `)
       .order('created_at', { ascending: false })
       .limit(500),
     admin
       .from('platform_settings')
-      .select('payout_dual_approval_threshold')
+      .select('*')
       .order('updated_at', { ascending: false })
       .limit(1)
       .maybeSingle(),
   ]);
 
-  const rows: AdminPayout[] = ((payouts ?? []) as unknown as PayoutRow[]).map((p) => {
+  let payouts = fullPayoutsRes.data as unknown as PayoutRow[] | null;
+  if (fullPayoutsRes.error?.code === 'PGRST200' || fullPayoutsRes.error?.code === '42703') {
+    const baseRes = await admin
+      .from('payout_requests')
+      .select(`id, amount, status, admin_notes, created_at, updated_at, payout_method, ${walletSelect}`)
+      .order('created_at', { ascending: false })
+      .limit(500);
+    if (baseRes.error) captureException(baseRes.error, { action: 'AdminPayoutsPage base fetch' });
+    payouts = baseRes.data as unknown as PayoutRow[] | null;
+  } else if (fullPayoutsRes.error) {
+    captureException(fullPayoutsRes.error, { action: 'AdminPayoutsPage fetch' });
+  }
+
+  const rows: AdminPayout[] = (payouts ?? []).map((p) => {
     const owner = one(one(p.user_wallets)?.user_profiles);
     const org = one(owner?.organizer_profiles);
     const trans = one(owner?.transporter_profiles);
@@ -75,8 +93,8 @@ export default async function AdminPayoutsPage() {
       adminNotes: p.admin_notes,
       createdAt: p.created_at,
       updatedAt: p.updated_at,
-      approvedAt: p.approved_at,
-      approvedBy: p.approved_by,
+      approvedAt: p.approved_at ?? null,
+      approvedBy: p.approved_by ?? null,
       approverName: one(p.approver)?.full_name ?? null,
       partnerName: businessName || owner?.full_name || 'Unknown',
       partnerPerson: businessName && owner?.full_name && businessName !== owner.full_name ? owner.full_name : null,
@@ -88,7 +106,9 @@ export default async function AdminPayoutsPage() {
     };
   });
 
-  const threshold = settings?.payout_dual_approval_threshold;
+  const threshold =
+    (settingsRes.data as { payout_dual_approval_threshold?: string | number | null } | null)
+      ?.payout_dual_approval_threshold ?? null;
 
   return (
     <>
